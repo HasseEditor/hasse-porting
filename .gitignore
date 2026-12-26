@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+/build/
+/dist/
+# files taken from games never belong in this repository
+*.glb
+*.gltf
+*.vpk
+*_c
+*.uemodel
+*.psk
+*.pskx
