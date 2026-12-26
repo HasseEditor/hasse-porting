@@ -91,7 +91,7 @@ def models(key):
             json.dump({"stamp": stamp, "models": rows}, f)
         os.replace(cache + ".tmp", cache)
     out = [{"id": p, "name": nice_name(p), "shelf": shelf_of(key, p), "size": s} for p, s in rows if not HIDDEN.search(p)]
-    _memory[key] = (stamp, out)
+    _memory[key] = (stamp, out, [plain(m["name"] + " " + m["id"]) for m in out])      # ready to search, once
     return out
 
 
@@ -106,8 +106,8 @@ def shelves(key):
 def search(key, query="", shelf="", offset=0, limit=60):
     """(how many match, one page of them)"""
     words = plain(query).split()
-    hits = [m for m in models(key) if (not shelf or m["shelf"].lower() == shelf.lower())
-            and all(w in plain(m["name"] + " " + m["id"]) for w in words)]
+    rows = models(key)
+    hits = [m for m, text in zip(rows, _memory[key][2]) if (not shelf or m["shelf"].lower() == shelf.lower()) and all(w in text for w in words)]
     hits.sort(key=lambda m: (m["name"].lower(), m["id"]))
     offset, limit = max(0, int(offset)), min(200, max(1, int(limit)))
     return len(hits), hits[offset:offset + limit]
