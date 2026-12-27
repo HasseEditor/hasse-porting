@@ -90,7 +90,13 @@ public static class Compose
         List<string> Paint(string mine, string skins) => Read.Paths(c, mine) is { Count: > 0 } x ? x : Read.Paths(skin, skins);
         var magazine = Read.Path(skin, "Magazine 1P", "Magazine 3P");
         var magazinePaint = Paint("1pMagazine MaterialOverrides", "1pMagazine MaterialOverrides");
-        var mesh = Read.Path(skin, "Weapon 1P Cosmetic", "Weapon 1P", "NewMesh", "Weapon 3P", "3p Mesh");
+        // some come in two: the gun and what goes over it. When one of them is only the plain base that carries the movement, the other is the whole gun
+        var (body, over) = (Read.Path(skin, "Weapon 1P"), Read.Path(skin, "Weapon 1P Cosmetic"));
+        static bool Base(string x) => Regex.IsMatch(x, @"_base_?mesh_[^/]*$", RegexOptions.IgnoreCase);
+        if (over.Length > 0 && (body.Length == 0 || Base(body))) (body, over) = (over, "");
+        static string Gun(string x) => Regex.Match(x, @"/GN_([^/_]+)_[^/]*$").Groups[1].Value;
+        if (over == body || Base(over) || Gun(over) != Gun(body)) over = "";
+        var mesh = body.Length > 0 ? body : Read.Path(skin, "NewMesh", "Weapon 3P", "3p Mesh");
         var paint = Paint("MaterialOverrides", "1p MaterialOverrides");
         if (!own || magazine.Length == 0 && magazinePaint.Count > 0)
         {
@@ -100,23 +106,44 @@ public static class Compose
         }
         if (mesh.Length == 0) return [];
         var result = new List<Part> { new(mesh, paint) };
+        if (own && over.Length > 0) result.Add(new Part(over, []));
         if (magazine.Length > 0) result.Add(new Part(magazine, magazinePaint, "Magazine_Main"));
-        // the scope belongs to the rifle: without it a sniper comes with a hole on top
-        if (Regex.IsMatch(path, "/SniperRifles/"))
-            foreach (var a in Attachments(p, o))
-            {
-                var scope = Read.Path(a, "Attachment Mesh 1P", "Mesh 1P", "AttachmentMesh1P", "Attachment 1P", "Weapon 1P", "Mesh");
-                if (scope.Length > 0) { result.Add(new Part(scope, Read.Paths(a, "1p MaterialOverrides"), "Scope")); break; }
-            }
+        // the scope, the sight and the silencer are items of their own: without them a sniper comes with a hole on top
+        var mine = Attachments(p, o);
+        var colored = chroma > 0 && chroma < chromas.Count ? Attachments(p, Read.Main(p, chromas[chroma])) : [];
+        foreach (var (kind, item) in mine)
+        {
+            var muzzle = kind.Contains("Muzzle", StringComparison.OrdinalIgnoreCase);
+            var layers = new[] { colored.GetValueOrDefault(kind), item, Read.Main(p, kind) };      // the color, the skin, the one from the factory
+            string[] meshes = muzzle ? ["1p Mesh", "3p Mesh"] : ["1pReflexMesh", "3pReflexMesh"], paints = muzzle ? ["1p MaterialOverrides", "MaterialOverrides"] : ["MaterialOverrides", "1p MaterialOverrides"];
+            var piece = layers.Select(x => Read.Path(x, meshes)).FirstOrDefault(x => x.Length > 0) ?? (muzzle ? Silencer : RedDot);
+            var dress = layers.SelectMany(x => paints.Select(n => Read.Paths(x, n))).FirstOrDefault(x => x.Count > 0) ?? [];
+            result.Add(new Part(piece, dress, muzzle ? "Muzzle" : "Reflex"));
+        }
         return result;
     }
 
-    static IEnumerable<UObject> Attachments(DefaultFileProvider p, UObject? o)
+    const string Silencer = "/Game/Equippables/Guns/Attachments/Silencer/S0/1P/Models/GN_Silencer_S0_Skelmesh.GN_Silencer_S0_Skelmesh";
+    const string RedDot = "/Game/Equippables/Guns/Attachments/RedDot/S0/1P/Models/GN_RedDot_S0_Skelmesh.GN_RedDot_S0_Skelmesh";
+
+    /// <summary>{the kind of attachment: the one this skin (or color) puts in its place}</summary>
+    static Dictionary<string, UObject?> Attachments(DefaultFileProvider p, UObject? o)
     {
+        var found = new Dictionary<string, UObject?>();
         if (o != null && o.TryGetValue(out CUE4Parse.UE4.Assets.Objects.UScriptMap map, "AttachmentOverrides"))
-            foreach (var v in map.Properties.Values)
-                if (v?.GetValue(typeof(CUE4Parse.UE4.Objects.UObject.FSoftObjectPath)) is CUE4Parse.UE4.Objects.UObject.FSoftObjectPath s && Read.Main(p, s.AssetPathName.Text) is { } a) yield return a;
+            foreach (var (k, v) in map.Properties)
+                if (Soft(k?.GenericValue) is { Length: > 0 } kind && !found.Keys.Any(x => x.Contains("Muzzle") == kind.Contains("Muzzle")))
+                    found[kind] = Read.Main(p, Soft(v?.GenericValue));
+        return found;
     }
+
+    static string Soft(object? value) => value switch
+    {
+        CUE4Parse.UE4.Objects.UObject.FSoftObjectPath s => s.AssetPathName.Text,
+        CUE4Parse.UE4.Objects.UObject.FPackageIndex { IsNull: false } i => i.ResolvedObject?.GetPathName() ?? "",
+        CUE4Parse.UE4.Assets.Objects.FScriptStruct { StructType: CUE4Parse.UE4.Objects.UObject.FSoftObjectPath s } => s.AssetPathName.Text,
+        _ => value?.ToString() ?? "",
+    };
 
     // ─────────────────────────────────────────────────────────── Fortnite ──
     public static List<Part> Fortnite(DefaultFileProvider p, string kind, UObject? o)

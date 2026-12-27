@@ -32,7 +32,7 @@ public static class Motions
         var menu = Player + "Menu/BR/";
         foreach (var x in woman ? new[] { "Female_Commando_Idle_01", "Female_Commando_Idle_02", "Female_LobbyIdle_HandOnHip_L" } : ["Male_commando_Idle_1", "Male_commando_Idle_2", "Male_LobbyIdle_HandsDownWide"]) Basic("idle", menu + x);
         Basic("run", Player + "Locomotion/Medium/Male/Sprint/Sprint_Default");
-        Basic("jog", Player + "Locomotion/Medium/Male/Jog/AssaultRifleRelaxed/M_Jog_ARRelaxed_N");
+        Basic("jog", Player + "Locomotion/Medium/Male/Jog/AssaultRifleRelaxed/M_Jog_ARRelaxed_N_Core");
         var bag = new System.Collections.Concurrent.ConcurrentBag<(string, string, string, string)>();
         Parallel.ForEach(p.Files.Keys.Where(k => k.Contains("/Cosmetics/Dances/", StringComparison.OrdinalIgnoreCase) && k.EndsWith(".uasset") && Regex.IsMatch(k, @"/(EID_|Emote_)[^/]*$", RegexOptions.IgnoreCase)).Distinct(), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, path =>
         {

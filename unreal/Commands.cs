@@ -30,6 +30,8 @@ public static class Commands
                 return new JsonObject { ["parts"] = new JsonArray(Compose.Parts(g, S(m, "id")).Parts.Select(x => (JsonNode) new JsonObject { ["mesh"] = x.Mesh, ["materials"] = new JsonArray(x.Materials.Select(y => (JsonNode) y).ToArray()) }).ToArray()) };
             case "icon":
                 return new JsonObject { ["done"] = Exporter.Icon(g, S(m, "icon"), S(m, "file")) };
+            case "bones":
+                return new JsonObject { ["bones"] = new JsonObject(g.Files.SafeLoadPackageObject(S(m, "id")) is CUE4Parse.UE4.Assets.Exports.SkeletalMesh.USkeletalMesh k ? Exporter.Bones(k).Select(x => KeyValuePair.Create(x.Key, (JsonNode?) x.Value.ToString())) : []) };
             case "motions":
                 return Motions.Save(g, S(m, "id"), S(m, "folder"));
             case "export":

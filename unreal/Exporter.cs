@@ -165,6 +165,9 @@ public static class Exporter
             {
                 var bone = bones.Keys.FirstOrDefault(x => x.Equals(part.Bone, StringComparison.OrdinalIgnoreCase)) ?? bones.Keys.FirstOrDefault(x => x.StartsWith(part.Bone.Split('_')[0], StringComparison.OrdinalIgnoreCase));
                 if (bone != null) place = bones[bone];
+                // a silencer goes over the barrel of some guns and ahead of the tip of others: the end of both has to meet
+                if (part.Bone == "Muzzle" && bones.TryGetValue("Barrel", out var barrel) && o is USkeletalMesh tube && Bones(tube).TryGetValue("Muzzle", out var tip)
+                    && MathF.Abs(barrel.Translation.X + tip.Translation.X - place.Translation.X) < 8) place = barrel;
             }
             if (o is USkeletalMesh sk)
             {
@@ -186,7 +189,7 @@ public static class Exporter
         return Answer([file], missing);
     }
 
-    static Dictionary<string, FTransform> Bones(USkeletalMesh mesh)
+    internal static Dictionary<string, FTransform> Bones(USkeletalMesh mesh)
     {
         var info = mesh.ReferenceSkeleton.FinalRefBoneInfo;
         var pose = mesh.ReferenceSkeleton.FinalRefBonePose;
