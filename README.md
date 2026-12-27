@@ -1,11 +1,12 @@
 # Hasse Porting
 
-Brings the 3D models of the games **you have installed** to your 3D scene, as `.glb` files with textures.
+Brings the 3D models of the games **you have installed** to your 3D scene, as files with textures (`.glb`, or `.uemodel` for characters with bones).
 Use it in its own window, from the command line, or from any program that speaks [MCP](https://modelcontextprotocol.io) (Hasse Studio, Claude, Cursor…).
 
 [Português](#português)
 
 - **No game files here.** This repository and its downloads contain no model, texture or key from any game. Everything is read from the copy on your computer and stays on it.
+- **Valorant and Fortnite are locked by their owners.** To open them, the program asks [UEDB](https://uedb.dev), a public service of the modding community, for the data of the current version. It is used in memory and never saved. Riot and Epic do not authorize third-party programs on their files: **using it may put your account at risk**, and that decision is yours.
 - **It only reads.** The game's files are never changed, and nothing touches the running game.
 - **Free and open** (MIT). No account, no telemetry.
 
@@ -14,11 +15,11 @@ Use it in its own window, from the command line, or from any program that speaks
 | Game | How |
 | --- | --- |
 | Counter-Strike 2, Dota 2, Deadlock, Half-Life: Alyx | Directly from the copy installed by Steam |
-| Fortnite | Not here. Use [Fortnite Porting](https://github.com/h4lfheart/FortnitePorting), a separate project |
-| Valorant and other games with encrypted files | Not supported |
+| Valorant (Windows) | Directly from the installed copy: agents with their movements, weapon skins with every variant, knives, charms, totems |
+| Fortnite (Windows) | Directly from the installed copy: weapons, pickaxes and gliders. Most character skins are not on the computer, because the game downloads them only when they are used |
 
-Version 0.1 was tested with sample Source 2 models, not yet with a full install of each game. If a model comes out wrong, please [open an issue](https://github.com/HasseEditor/hasse-porting/issues) with its id.
-Weapon skins are painted by the game while it runs, so weapons come with their base look.
+The game is found by itself; if it is not, choose its folder. Version 0.2 was tested with full installs of Counter-Strike 2, Valorant and Fortnite. If a model comes out wrong, please [open an issue](https://github.com/HasseEditor/hasse-porting/issues) with its id.
+The weapon skins of Counter-Strike 2 are painted by the game while it runs, so its weapons come with their base look.
 
 ## Install
 
@@ -32,7 +33,7 @@ cd hasse-porting
 python -m hasse_porting
 ```
 
-The first time, it downloads the extractor, [Source 2 Viewer](https://github.com/ValveResourceFormat/ValveResourceFormat) (MIT, about 65 MB), from its official release and checks it before use.
+The first time, it downloads the extractor, [Source 2 Viewer](https://github.com/ValveResourceFormat/ValveResourceFormat) (MIT, about 65 MB), from its official release and checks it before use. For Valorant and Fortnite it downloads `hp-unreal` (46 MB), from the folder `unreal` of this project, built on [CUE4Parse](https://github.com/FabianFG/CUE4Parse) (Apache 2.0).
 
 ## MCP
 
@@ -43,10 +44,13 @@ The first time, it downloads the extractor, [Source 2 Viewer](https://github.com
 | Tool | What it does |
 | --- | --- |
 | `status` | Which games were found, and whether the extractor is ready |
-| `install_engine` | Downloads and checks the extractor |
+| `install_engine` | Downloads and checks the extractor of a kind of game |
+| `link_folder` | Uses the folder where you installed the game |
 | `list_shelves` | Groups of models: agents, weapons, knives… |
 | `search_models` | Searches by name, one page at a time |
-| `export_model` | Exports a model as `.glb` to a folder |
+| `save_icon` | Saves the picture the game itself shows for an item |
+| `export_model` | Exports a model to a folder |
+| `export_motions` | Exports the movements of a Valorant agent |
 
 Set `HASSE_PORTING_HOME` to choose where it keeps its files.
 
@@ -65,9 +69,9 @@ The models belong to the owners of the games. This program gives you no right ov
 
 - Use them only in **fan work, without commercial purpose**. Client videos, ads and products need permission from the owner.
 - Do not share or sell the exported files.
-- Read the game's own terms, such as the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/). They may restrict extracting files, and following them is up to you.
+- Read the game's own terms, such as the [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) and the [Riot terms](https://www.riotgames.com/en/terms-of-service). They may restrict extracting files, and following them is up to you.
 
-Hasse Porting is an independent project. It is not affiliated with, endorsed by or sponsored by Valve or any game company. All names and trademarks belong to their owners.
+Hasse Porting is an independent project. It is not affiliated with, endorsed by or sponsored by Valve, Riot, Epic or any game company. All names and trademarks belong to their owners.
 
 ---
 
@@ -78,13 +82,14 @@ Funciona na janela dele, por comando ou dentro de qualquer programa que fale MCP
 
 - **Não tem arquivo de jogo aqui.** Tudo é lido da cópia que está no seu computador e fica nele.
 - **Ele só lê.** Não muda os arquivos do jogo nem mexe com o jogo aberto.
-- **Jogos:** Counter-Strike 2, Dota 2, Deadlock e Half-Life: Alyx, pela Steam. Para Fortnite, use o [Fortnite Porting](https://github.com/h4lfheart/FortnitePorting), que é outro projeto. Valorant não funciona.
+- **Jogos:** Counter-Strike 2, Dota 2, Deadlock e Half-Life: Alyx, pela Steam; Valorant e Fortnite, no Windows. Do Fortnite vêm armas, picaretas e asas-delta: a maioria das skins de personagem não fica no computador.
+- **Valorant e Fortnite são trancados pelos donos.** Para abrir, o programa pergunta ao [UEDB](https://uedb.dev), um serviço público da comunidade, os dados da versão atual, e não guarda isso. A Riot e a Epic não autorizam programas de terceiros nos arquivos delas: **há risco para a sua conta**, e a decisão é sua.
 - **Para instalar:** baixe o `hasse-porting.exe` em [Releases](https://github.com/HasseEditor/hasse-porting/releases/latest) e abra. Como ele não é assinado, o Windows pode pedir confirmação.
-- **Skins de arma** são pintadas pelo jogo na hora, então a arma vem com o visual de fábrica.
-- **Ainda em teste:** a versão 0.1 foi testada com modelos de amostra, não com cada jogo completo.
+- **Skins de arma do CS** são pintadas pelo jogo na hora, então a arma vem com o visual de fábrica. As do Valorant vêm completas.
+- **Testado** com o Counter-Strike 2, o Valorant e o Fortnite inteiros.
 
 **Regras:** os modelos são dos donos dos jogos. Use só em trabalho de fã, sem fim comercial, e não repasse os arquivos. Vídeo de cliente, anúncio e produto precisam de permissão do dono. Leia também os termos do jogo, que podem limitar a extração.
 
 ## License
 
-[MIT](LICENSE), for the code in this repository. Source 2 Viewer is a separate program with its own license.
+[MIT](LICENSE), for the code in this repository. Source 2 Viewer is a separate program with its own license. `hp-unreal` includes CUE4Parse, under the Apache License 2.0.

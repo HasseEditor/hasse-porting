@@ -2,13 +2,13 @@
 import json
 import sys
 
-from . import __version__, engine, library, steam
+from . import __version__, engine, library, steam, unreal
 from .engine import PortingError
 
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
-RULES = ("Finds the Source 2 games installed on this computer and exports their models as .glb, locally. Nothing is uploaded. "
+RULES = ("Finds the Source 2 and Unreal games installed on this computer and exports their models, locally. Nothing is uploaded. "
          "The models belong to the game's owner: use them only in fan work, without commercial purpose.")
-_GAME = {"type": "string", "enum": list(steam.GAMES), "description": "Game key, from the `status` tool."}
+_GAME = {"type": "string", "enum": list(steam.GAMES) + list(unreal.GAMES), "description": "Game key, from the `status` tool."}
 
 
 def _tool(name, title, text, props=None, required=(), read=True, web=False):
@@ -20,13 +20,20 @@ def _tool(name, title, text, props=None, required=(), read=True, web=False):
 TOOLS = [
     _tool("status", "Games on this computer", "Which supported games are installed, and whether the extractor is ready."),
     _tool("install_engine", "Install the extractor",
-          "Downloads Source2Viewer-CLI %s (MIT, about 65 MB) from its official GitHub release and checks it. Needed once." % engine.VERSION,
-          read=False, web=True),
+          "Downloads and checks the reader of a kind of game. `source2` (the default): Source2Viewer-CLI %s, MIT, about 65 MB, from its official "
+          "GitHub release. `unreal`: hp-unreal, of this project. Needed once." % engine.VERSION,
+          {"kind": {"type": "string", "enum": ["source2", "unreal"]}}, read=False, web=True),
+    _tool("link_folder", "Choose the game's folder", "Uses a game installed in the folder the person chose. An empty folder goes back to searching for it.",
+          {"game": _GAME, "folder": {"type": "string", "description": "Full path of the game's folder, or empty."}}, ["game", "folder"], read=False),
     _tool("list_shelves", "Model groups", "The groups of models in a game, with how many each one has.", {"game": _GAME}, ["game"]),
     _tool("search_models", "Search models", "Searches a game's models by name. Returns one page.",
           {"game": _GAME, "query": {"type": "string"}, "shelf": {"type": "string", "description": "A group from `list_shelves`."},
            "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, ["game"]),
-    _tool("export_model", "Export a model", "Exports one model as .glb with its textures to a folder on this computer. "
+    _tool("save_icon", "Picture of a model", "Saves the picture the game itself shows for an item: .png in Counter-Strike 2, .webp in Valorant and Fortnite. The other games have none.",
+          {"game": _GAME, "id": {"type": "string"}, "file": {"type": "string", "description": "Full path ending in .png or .webp."}}, ["game", "id", "file"], read=False),
+    _tool("export_motions", "Movements of a character", "Exports the movements of a Valorant agent as .psa files.",
+          {"game": _GAME, "id": {"type": "string"}, "folder": {"type": "string", "description": "Full path of the destination folder."}}, ["game", "id", "folder"], read=False),
+    _tool("export_model", "Export a model", "Exports one model with its textures to a folder on this computer: .glb, or .uemodel for characters with bones. "
           "Only for fan work, without commercial purpose.",
           {"game": _GAME, "id": {"type": "string", "description": "The model id, from `search_models`."},
            "folder": {"type": "string", "description": "Full path of the destination folder."},
@@ -38,12 +45,21 @@ TOOLS = [
 def call(name, a):
     if name == "status":
         return {"version": __version__, "engine_ready": bool(engine.path()), "engine_version": engine.VERSION,
-                "games": [{k: g[k] for k in ("key", "name", "status")} for g in steam.find_games()]}
+                "engines": {"source2": bool(engine.path()), "unreal": bool(unreal.program())},
+                "games": [{"key": g["key"], "name": g["name"], "status": g["status"], "kind": "unreal" if g["key"] in unreal.GAMES else "source2", "folder": g["package"] or "",
+                           "chosen": bool(unreal.linked(g["key"]))} for g in library.games()]}
     if name == "install_engine":
-        engine.install()
+        (engine.install_unreal if a.get("kind") == "unreal" else engine.install)()
         return {"engine_ready": True}
+    if name == "link_folder":
+        g = library.link(a["game"], a["folder"])
+        return {"status": g["status"], "folder": g["package"] or ""}
+    if name == "save_icon":
+        return {"done": library.icon(a["game"], a["id"], a["file"])}
+    if name == "export_motions":
+        return library.motions(a["game"], a["id"], a["folder"])
     if name == "list_shelves":
-        return {"shelves": library.shelves(a["game"])}
+        return {"shelves": library.shelves(a["game"]), "away": library.away(a["game"])}
     if name == "search_models":
         total, page = library.search(a["game"], a.get("query", ""), a.get("shelf", ""), a.get("offset", 0), a.get("limit", 60))
         return {"total": total, "models": page}

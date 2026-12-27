@@ -22,6 +22,8 @@ FILES = {
     ("linux", "arm64"): ("cli-linux-arm64.zip", 63547097, "d87e721c74e72f8f16bd0fa43e8020412602f24ff063ea5cadcc5f8f66af0df7"),
     ("darwin", "arm64"): ("cli-macos-arm64.zip", 67159045, "8051b5100f2e2e9463c5c8b8ce420461d0b5a5977aa5a4d09dc185d810017470"),
 }
+# hp-unreal: address, size and sha256 of the package. Filled by build.py.
+UNREAL = ("https://github.com/HasseEditor/hasse-porting/releases/download/v0.2.0/hp-unreal-windows-x64.zip", 45579741, "2b9a66ed6579378be73ca409b39705409c40d408ab20bee6f835fd6a3904969e")
 _lock = threading.Lock()
 
 
@@ -58,6 +60,44 @@ def path():
     return exe if os.path.isfile(exe) else None
 
 
+def fetch(url, size, digest, target, progress=None):
+    """Download one file and keep it only if it is exactly the expected one."""
+    check, done = hashlib.sha256(), 0
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "hasse-porting"})
+        with urllib.request.urlopen(request, timeout=60) as source, open(target, "wb") as f:
+            while True:
+                block = source.read(1 << 18)
+                if not block:
+                    break
+                f.write(block)
+                check.update(block)
+                done += len(block)
+                if done > size:
+                    break
+                if progress:
+                    progress(done, size)
+    except OSError as ex:
+        raise PortingError("download", "Could not download the extractor: %s" % ex) from ex
+    if done != size or check.hexdigest() != digest:
+        raise PortingError("checksum", "The downloaded extractor is not the expected file, so it was discarded.")
+
+
+def _place(url, size, digest, final, progress=None):
+    """Download a .zip, check it and unpack it as the folder `final`."""
+    work = tempfile.mkdtemp(prefix="engine_", dir=home("temp"))
+    try:
+        package = os.path.join(work, "package.zip")
+        fetch(url, size, digest, package, progress)
+        unpacked = os.path.join(work, "files")
+        with zipfile.ZipFile(package) as z:
+            z.extractall(unpacked)
+        shutil.rmtree(final, ignore_errors=True)
+        os.replace(unpacked, final)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def install(progress=None):
     """Download, check and unpack the extractor. Does nothing if it is already there."""
     with _lock:
@@ -67,41 +107,27 @@ def install(progress=None):
         if item is None:
             raise PortingError("unsupported", "There is no extractor for this system yet.")
         name, size, digest = item
-        work = tempfile.mkdtemp(prefix="engine_", dir=home("temp"))
-        try:
-            package = os.path.join(work, name)
-            check, done = hashlib.sha256(), 0
-            try:
-                request = urllib.request.Request(URL % (VERSION, name), headers={"User-Agent": "hasse-porting"})
-                with urllib.request.urlopen(request, timeout=60) as source, open(package, "wb") as target:
-                    while True:
-                        block = source.read(1 << 18)
-                        if not block:
-                            break
-                        target.write(block)
-                        check.update(block)
-                        done += len(block)
-                        if done > size:
-                            break
-                        if progress:
-                            progress(done, size)
-            except OSError as ex:
-                raise PortingError("download", "Could not download the extractor: %s" % ex) from ex
-            if done != size or check.hexdigest() != digest:
-                raise PortingError("checksum", "The downloaded extractor is not the expected file, so it was discarded.")
-            unpacked = os.path.join(work, "files")
-            with zipfile.ZipFile(package) as z:
-                z.extractall(unpacked)
-            final = os.path.join(home("engine"), VERSION)
-            shutil.rmtree(final, ignore_errors=True)
-            os.replace(unpacked, final)
-            if sys.platform != "win32":
-                os.chmod(os.path.join(final, "Source2Viewer-CLI"), 0o755)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
+        final = os.path.join(home("engine"), VERSION)
+        _place(URL % (VERSION, name), size, digest, final, progress)
+        if sys.platform != "win32" and os.path.isfile(os.path.join(final, "Source2Viewer-CLI")):
+            os.chmod(os.path.join(final, "Source2Viewer-CLI"), 0o755)
         if not path():
             raise PortingError("unpack", "The extractor was downloaded but could not be unpacked.")
         return path()
+
+
+def install_unreal(progress=None):
+    """The same for hp-unreal, which this project publishes beside its own releases (Windows only)."""
+    from . import unreal
+    with _lock:
+        if unreal.program():
+            return unreal.program()
+        if sys.platform != "win32":
+            raise PortingError("unsupported", "There is no reader of these games for this system yet.")
+        _place(*UNREAL, os.path.join(home("engine"), "unreal-" + unreal.VERSION), progress)
+        if not unreal.program():
+            raise PortingError("unpack", "The reader was downloaded but could not be unpacked.")
+        return unreal.program()
 
 
 def run(args, timeout=600):

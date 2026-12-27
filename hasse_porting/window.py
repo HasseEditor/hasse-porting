@@ -8,7 +8,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, ttk
 
-from . import __version__, engine, library, steam
+from . import __version__, engine, library, unreal
 
 BG, CARD, SOFT, TEXT = "#17181C", "#222328", "#A6AAC1", "#FFFFFF"
 SITE = "https://github.com/HasseEditor/hasse-porting"
@@ -125,33 +125,34 @@ class Window(tk.Tk):
         self.after(60, self.pump)
 
     def start(self):
-        self.ready = [g for g in steam.find_games() if g["status"] == "ready"]
+        self.ready = [g for g in library.games() if g["status"] == "ready"]
         if not self.ready:
             self.say["text"] = self.t("No supported game was found in your Steam.")
             self.go.state(["disabled"])
             return
         self.game["values"] = [g["name"] for g in self.ready]
         self.game.current(0)
-        if engine.path():
-            self.open_game()
-        else:
-            self.go.configure(text=self.t("Install the extractor (65 MB)"), command=self.install)
-            self.say["text"] = self.t("The extractor is a free program made by other people. It is downloaded from its official page, once.")
+        self.open_game()
+
+    def has_reader(self):
+        return bool(unreal.program() if self.key() in unreal.GAMES else engine.path())
 
     def install(self):
         tell = lambda done, total: self.jobs.put((None, self.t("Downloading: %d%%") % (done * 100 // total), None))
-
-        def ready(_r):
-            self.go.configure(text=self.t("Export"), command=self.export)
-            self.open_game()
-        self.work(lambda: engine.install(tell), ready)
+        get = engine.install_unreal if self.key() in unreal.GAMES else engine.install
+        self.work(lambda: get(tell), lambda _r: self.open_game())
 
     def key(self):
         return self.ready[self.game.current()]["key"]
 
     def open_game(self):
-        if self.busy or not engine.path():
+        if self.busy:
             return
+        if not self.has_reader():
+            self.go.configure(text=self.t("Install the extractor (65 MB)"), command=self.install)
+            self.say["text"] = self.t("The extractor is a free program made by other people. It is downloaded from its official page, once.")
+            return
+        self.go.configure(text=self.t("Export"), command=self.export)
         key = self.key()
         self.say["text"] = self.t("Reading the game…")
 

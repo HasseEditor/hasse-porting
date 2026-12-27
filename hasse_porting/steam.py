@@ -1,4 +1,4 @@
-"""Find the Source 2 games that are installed through Steam on this computer."""
+"""Find the Source 2 games that are installed through Steam on this computer, or in the folder the person chose."""
 import os
 import re
 import sys
@@ -71,9 +71,22 @@ def libraries():
     return out
 
 
+def package_in(key, folder):
+    """The package with the models, inside (or around) the folder the person chose. None: it is not this game."""
+    _name, _app, game, package = GAMES[key]
+    tail, up = package.split("/"), os.path.abspath(folder)
+    below = [os.path.join(up, *x) for x in ((), (game,), ("common", game), ("steamapps", "common", game))]
+    for d in below + [os.path.dirname(up), os.path.dirname(os.path.dirname(up)), os.path.dirname(os.path.dirname(os.path.dirname(up)))]:
+        p = os.path.join(d, *tail)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
 def find_games():
     """[{key, name, status, package}]; status is "ready", "incomplete" (folder without models) or "missing"."""
-    libs, out = libraries(), []
+    from . import unreal
+    libs, out, chosen = libraries(), [], unreal.linked()
     for key, (name, _app, folder, package) in GAMES.items():
         status, path = "missing", None
         for lib in libs:
@@ -84,5 +97,7 @@ def find_games():
                 break
             if os.path.isdir(game):
                 status = "incomplete"
+        if chosen.get(key) and os.path.isfile(chosen[key]):
+            status, path = "ready", chosen[key]
         out.append({"key": key, "name": name, "status": status, "package": path})
     return out

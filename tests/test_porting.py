@@ -14,12 +14,12 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from hasse_porting import engine, library, server, steam  # noqa: E402
+from hasse_porting import cs2, engine, library, server, steam, unreal  # noqa: E402
 
 AK, SAS = "weapons/models/ak47/weapon_rif_ak47.vmdl_c", "agents/models/ctm_sas/ctm_sas.vmdl_c"
 LISTING = "\r\n".join("%s CRC:00d9a1dcca size:%d" % x for x in (
     (AK, 900), (SAS, 800), ("weapons/models/knife/knife_karambit/weapon_knife_karambit.vmdl_c", 700),
-    ("characters/models/shared/arms/glove_hardknuckle/glove_hardknuckle.vmdl_c", 600), ("models/chicken/chicken.vmdl_c", 500),
+    ("agents/models/shared/arms/glove_hardknuckle/glove_hardknuckle.vmdl_c", 600), ("models/chicken/chicken.vmdl_c", 500),
     ("models/crates/csgo_drop_crate_armsdeal1.vmdl_c", 400), ("models/props/wooden_crate_01.vmdl_c", 300),
     ("models/dev/error.vmdl_c", 1), ("models/props/crate_gib01.vmdl_c", 1))) + "\r\n"
 
@@ -80,11 +80,11 @@ class Games(Base):
         library.models("cs2")
         library._memory.clear()
         library.models("cs2")
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(sum("--vpk_list" in c for c in self.calls), 1)
         with open(self.pack, "wb") as f:
             f.write(b"xy")
         library.models("cs2")
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(sum("--vpk_list" in c for c in self.calls), 2)
 
     def test_search(self):
         self.assertEqual([m["id"] for m in library.search("cs2", "AK47")[1]], [AK])
@@ -161,6 +161,59 @@ class Protocol(Base):
         self.assertEqual(replies[2]["result"]["structuredContent"]["games"][0]["status"], "ready")
         self.assertEqual(p.stderr, b"")
 
+
+class Unreal(Base):
+    def setUp(self):
+        super().setUp()
+        self.paks = os.path.join(self.dir, "Riot Games/VALORANT/live/ShooterGame/Content/Paks")
+        os.makedirs(self.paks)
+        with open(os.path.join(self.paks, "global.utoc"), "wb") as f:
+            f.write(b"x")
+        with open(os.path.join(self.paks, "a.ucas"), "wb") as f:
+            f.write(bytes((1 << 20) + 1))
+        self.asked = []
+
+        def ask(reader, **q):
+            self.asked.append(q["cmd"])
+            if q["cmd"] == "catalog":
+                return {"items": [{"id": "agent|a/Wushu_PrimaryAsset.uasset", "name": "Jett", "shelf": "Agents", "icon": "/x"},
+                                  {"id": "skin|a/AK_PrimaryAsset.uasset|0", "name": "Vandal Saqueador", "shelf": "Vandal", "icon": "", "english": "Reaver Vandal"}], "away": 3}
+            if q["cmd"] == "export":
+                with open(os.path.join(q["folder"], "model.glb"), "wb") as f:
+                    f.write(glb())
+                return {"file": os.path.join(q["folder"], "model.glb"), "parts": [], "missing": []}
+            return {"done": True}
+        p = mock.patch.object(unreal.Reader, "ask", ask)
+        p.start()
+        self.addCleanup(p.stop)
+        unreal._found.clear()
+
+    def test_folder_the_person_chose(self):
+        for folder in (self.dir, os.path.join(self.dir, "Riot Games"), os.path.join(self.paks, "..")):      # around the game, the game and inside it
+            self.assertEqual(library.link("valorant", folder)["status"], "ready", folder)
+            library.link("valorant", "")
+        with self.assertRaises(engine.PortingError) as e:
+            library.link("fortnite", self.dir)
+        self.assertEqual(e.exception.code, "not_this_game")
+        self.assertEqual(library.link("cs2", self.lib)["status"], "ready")
+
+    def test_items_search_and_export(self):
+        library.link("valorant", self.dir)
+        self.assertEqual([(s["name"], s.get("cover", {}).get("name")) for s in library.shelves("valorant")], [("Agents", "Jett"), ("Vandal", None)])
+        self.assertEqual((library.away("valorant"), library.search("valorant", "reaver")[0], library.search("valorant", "saqueador")[0]), (3, 1, 1))
+        r = library.export("valorant", "skin|a/AK_PrimaryAsset.uasset|0", self.out)
+        self.assertTrue(os.path.isfile(r["file"]) and r["file"].startswith(self.out))
+        self.assertTrue(library.icon("valorant", "agent|a/Wushu_PrimaryAsset.uasset", os.path.join(self.out, "a.webp")))
+        self.assertFalse(library.icon("valorant", "skin|a/AK_PrimaryAsset.uasset|0", os.path.join(self.out, "b.webp")))
+        library._memory.clear()
+        library.models("valorant")
+        self.assertEqual(self.asked.count("catalog"), 1)      # the list stays on disk until the game changes
+
+
+class ItemList(unittest.TestCase):
+    def test_nested_text(self):
+        d = cs2.read_kv('"a" { // note "x"\n "b" "one\ntwo" "c" { "d" "1" } "c" { "e" "2" } }')
+        self.assertEqual(d, {"a": {"b": "one\ntwo", "c": {"d": "1", "e": "2"}}})
 
 if __name__ == "__main__":
     unittest.main()
