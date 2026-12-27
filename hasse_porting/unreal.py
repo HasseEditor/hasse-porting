@@ -19,7 +19,7 @@ import urllib.request
 from . import engine
 from .engine import PortingError
 
-VERSION = "3"
+VERSION = "4"
 # key: (name, folder with the packages, folders that usually hold the game)
 GAMES = {
     "valorant": ("Valorant", "ShooterGame/Content/Paks", ("Riot Games/VALORANT/live", "VALORANT/live")),

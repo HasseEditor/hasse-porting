@@ -15,7 +15,7 @@ Use it in its own window, from the command line, or from any program that speaks
 | Game | How |
 | --- | --- |
 | Counter-Strike 2, Dota 2, Deadlock, Half-Life: Alyx | Directly from the copy installed by Steam |
-| Valorant (Windows) | Directly from the installed copy: agents with their movements, weapon skins with every variant, knives, charms, totems |
+| Valorant (Windows) | Directly from the installed copy: agents with their movements and entrance, weapon skins with every variant grouped in one item, knives, charms, totems |
 | Fortnite (Windows) | Directly from the installed copy: weapons, pickaxes and gliders. Most character skins are not on the computer, because the game downloads them only when they are used |
 
 The game is found by itself; if it is not, choose its folder. Version 0.2 was tested with full installs of Counter-Strike 2, Valorant and Fortnite. If a model comes out wrong, please [open an issue](https://github.com/HasseEditor/hasse-porting/issues) with its id.

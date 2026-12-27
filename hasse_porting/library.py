@@ -197,9 +197,19 @@ def motions(key, model_id, folder):
     return unreal.reader(key, _game(key)["package"]).ask(cmd="motions", id=model_id, folder=folder)
 
 
+def _first(model_id):
+    """The colors of one skin share its address and end in a number: "skin|...|2" -> "skin|...|0"."""
+    head, sep, n = model_id.rpartition("|")
+    return head + "|0" if sep and head.startswith("skin|") and n.isdigit() else model_id
+
+
 def shelves(key):
     count, cover = {}, {}
-    for m in models(key):
+    rows = models(key)
+    ids = {m["id"] for m in rows}
+    for m in rows:
+        if _first(m["id"]) != m["id"] and _first(m["id"]) in ids:      # another color of a skin already counted
+            continue
         count[m["shelf"]] = count.get(m["shelf"], 0) + 1
         if m.get("icon") and m["shelf"] not in cover:       # the game's own picture of one of its items stands for the shelf
             cover[m["shelf"]] = {"id": m["id"], "name": m["name"]}
@@ -212,6 +222,16 @@ def search(key, query="", shelf="", offset=0, limit=60):
     words = plain(query).split()
     rows = models(key)
     hits = [m for m, text in zip(rows, _memory[key][2]) if (not shelf or m["shelf"].lower() == shelf.lower()) and all(w in text for w in words)]
+    first, colors = {m["id"]: m for m in rows}, {}
+    for m in rows:
+        if m["id"].startswith("skin|") and _first(m["id"]) in first:
+            colors.setdefault(_first(m["id"]), []).append(m)
+    out = {}
+    for m in hits:                                          # one row for each skin, with its colors inside
+        m = first.get(_first(m["id"]), m)
+        c = colors.get(m["id"], ())
+        out[m["id"]] = dict(m, variants=[{"id": x["id"], "name": x["name"]} for x in c]) if len(c) > 1 else m
+    hits = list(out.values())
     hits.sort(key=lambda m: (m["name"].lower(), m["id"]))
     offset, limit = max(0, int(offset)), min(200, max(1, int(limit)))
     return len(hits), hits[offset:offset + limit]

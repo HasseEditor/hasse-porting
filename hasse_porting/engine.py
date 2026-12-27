@@ -23,7 +23,7 @@ FILES = {
     ("darwin", "arm64"): ("cli-macos-arm64.zip", 67159045, "8051b5100f2e2e9463c5c8b8ce420461d0b5a5977aa5a4d09dc185d810017470"),
 }
 # hp-unreal: address, size and sha256 of the package. Filled by build.py.
-UNREAL = ("https://github.com/HasseEditor/hasse-porting/releases/download/v0.2.0/hp-unreal-windows-x64.zip", 45579741, "2b9a66ed6579378be73ca409b39705409c40d408ab20bee6f835fd6a3904969e")
+UNREAL = ("https://github.com/HasseEditor/hasse-porting/releases/download/v0.2.1/hp-unreal-windows-x64.zip", 45579619, "506c4e7560a468495982dd90b3aa5a9ae76674addc72f52e17c886b6446d44a4")
 _lock = threading.Lock()
 
 

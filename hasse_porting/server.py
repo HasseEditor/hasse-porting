@@ -26,7 +26,7 @@ TOOLS = [
     _tool("link_folder", "Choose the game's folder", "Uses a game installed in the folder the person chose. An empty folder goes back to searching for it.",
           {"game": _GAME, "folder": {"type": "string", "description": "Full path of the game's folder, or empty."}}, ["game", "folder"], read=False),
     _tool("list_shelves", "Model groups", "The groups of models in a game, with how many each one has.", {"game": _GAME}, ["game"]),
-    _tool("search_models", "Search models", "Searches a game's models by name. Returns one page.",
+    _tool("search_models", "Search models", "Searches a game's models by name. Returns one page. A skin with more than one color is one row, with all of them in `variants`.",
           {"game": _GAME, "query": {"type": "string"}, "shelf": {"type": "string", "description": "A group from `list_shelves`."},
            "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, ["game"]),
     _tool("save_icon", "Picture of a model", "Saves the picture the game itself shows for an item: .png in Counter-Strike 2, .webp in Valorant and Fortnite. The other games have none.",
