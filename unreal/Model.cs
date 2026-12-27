@@ -16,9 +16,12 @@ public static class Model
         Text(w, name); w.Write(count); w.Write((int) m.Length); w.Write(m.GetBuffer(), 0, (int) m.Length);
     }
 
-    public static void Save(string file, USkeletalMesh mesh, SkeletalMeshDto dto)
+    public static void Save(string file, USkeletalMesh mesh, SkeletalMeshDto dto, Func<int, bool> hidden)
     {
         var lod = dto.LODs[0];
+        var sections = lod.Sections.Where(s => !hidden(s.MaterialIndex)).ToArray();
+        if (sections.Length == 0) sections = lod.Sections.ToArray();
+        var indices = sections.SelectMany(s => lod.Indices.Skip((int) s.FirstIndex).Take((int) s.NumFaces * 3)).ToArray();
         using var w = new BinaryWriter(File.Create(file));
         w.Write(Encoding.ASCII.GetBytes("UEFORMAT"));
         Text(w, "UEMODEL"); w.Write((byte) 7); Text(w, mesh.Name); Text(w, mesh.GetPathName()); w.Write((byte) 0);
@@ -39,10 +42,11 @@ public static class Model
                     }
                 });
                 Block(l, "TEXCOORDS", 1, x => { x.Write(v.Length); foreach (var k in v) { x.Write(k.Uv.U); x.Write(k.Uv.V); } });
-                Block(l, "INDICES", lod.Indices.Length, x => { foreach (var i in lod.Indices) x.Write(i); });
-                Block(l, "MATERIALS", lod.Sections.Length, x =>
+                Block(l, "INDICES", indices.Length, x => { foreach (var i in indices) x.Write(i); });
+                Block(l, "MATERIALS", sections.Length, x =>
                 {
-                    foreach (var s in lod.Sections) { Text(x, dto.Materials.ElementAtOrDefault(s.MaterialIndex).Name ?? "Material"); Text(x, ""); x.Write(s.FirstIndex); x.Write(s.NumFaces); }
+                    var first = 0;
+                    foreach (var s in sections) { Text(x, dto.Materials.ElementAtOrDefault(s.MaterialIndex).Name ?? "Material"); Text(x, ""); x.Write(first); x.Write(s.NumFaces); first += (int) s.NumFaces * 3; }
                 });
                 Block(l, "WEIGHTS", v.Sum(k => k.Influences.Length), x =>
                 {

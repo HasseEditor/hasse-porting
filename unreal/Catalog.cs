@@ -13,13 +13,14 @@ public sealed record Item(string Id, string Name, string Shelf, string Icon, str
 
 public static class Read
 {
-    /// <summary>The object that holds the values of an asset: the class defaults of a blueprint, or the first export.</summary>
+    /// <summary>The object that holds the values of an asset: the class defaults of a blueprint, or the export with the name of the asset.</summary>
     public static UObject? Main(DefaultFileProvider p, string path)
     {
         path = path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) ? path : p.FixPath(path.Split('.')[0]);
         if (!p.TryLoadPackage(path, out var package)) return null;
         var all = package.GetExports().ToList();
-        return all.FirstOrDefault(x => x.Name.StartsWith("Default__")) ?? all.FirstOrDefault();
+        var name = path[(path.LastIndexOf('/') + 1)..].Split('.')[0];      // the first export may be only a piece of the asset, as in the bodies of Fortnite
+        return all.FirstOrDefault(x => x.Name.StartsWith("Default__")) ?? all.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? all.FirstOrDefault();
     }
 
     public static bool Exists(DefaultFileProvider p, string path) => path.Length > 0 && p.Files.ContainsKey(p.FixPath(path.Split('.')[0]) is var x && x.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) ? x : x + ".uasset");
@@ -154,7 +155,6 @@ public static class Catalog
         var bag = new ConcurrentBag<Item>();
         foreach (var (pattern, shelf, kind) in FortniteShelves)
         {
-            var once = new ConcurrentDictionary<string, bool>();
             Each(Match(p, pattern).OrderBy(x => x, StringComparer.Ordinal), path =>
             {
                 var o = Read.Main(p, path);
@@ -163,12 +163,19 @@ public static class Catalog
                 var icon = FortniteIcon(o);
                 if (icon.Length == 0 || icon.Contains("DisguiseKit")) return;      // the disguises are all the same box
                 if (icon.Contains("Placeholder", StringComparison.OrdinalIgnoreCase)) icon = "";      // the game has no picture of it yet: whoever shows it takes one
-                if (kind == "gun" && !once.TryAdd(name + icon, true)) return;      // one per weapon, not one per rarity
+                // a skin whose pieces are on the internet enters by its list, without bringing thousands of files now
+                if ((kind switch { "hero" => Read.Paths(o, "BaseCharacterParts"), "pack" => Read.Paths(o, "CharacterParts"), "pickaxe" => [Read.Path(o, "WeaponDefinition")], _ => [] }) is { Count: > 0 } pieces && pieces.Any(x => Online.Away(p, x)) && pieces.All(x => Read.Exists(p, x)))
+                {
+                    bag.Add(new Item(kind + "|" + path, name, shelf, icon, Read.English(o, "ItemName")));
+                    return;
+                }
                 var parts = Compose.Fortnite(p, kind, o);
                 if (parts.Count == 0 || parts.Any(x => !Read.Exists(p, x.Mesh) || x.Materials.Any(y => y.Length > 0 && !Read.Exists(p, y)))) { if (kind != "gun") Interlocked.Increment(ref away); return; }      // the game downloads most skins only when they are used
                 bag.Add(new Item(kind + "|" + path, name, shelf, icon, Read.English(o, "ItemName")));
             });
         }
-        return bag;
+        // one per weapon, not one per rarity, and always the same one
+        var guns = bag.Where(x => x.Shelf == "Weapons").GroupBy(x => x.Name + x.Icon).Select(x => x.MinBy(y => y.Id, StringComparer.Ordinal)!);
+        return new ConcurrentBag<Item>(bag.Where(x => x.Shelf != "Weapons").Concat(guns));
     }
 }

@@ -31,7 +31,7 @@ TOOLS = [
            "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, ["game"]),
     _tool("save_icon", "Picture of a model", "Saves the picture the game itself shows for an item: .png in Counter-Strike 2, .webp in Valorant and Fortnite. The other games have none.",
           {"game": _GAME, "id": {"type": "string"}, "file": {"type": "string", "description": "Full path ending in .png or .webp."}}, ["game", "id", "file"], read=False),
-    _tool("export_motions", "Movements of a character", "Exports the movements of a Valorant agent as .psa files.",
+    _tool("export_motions", "Movements of a character", "Exports the movements of a Valorant agent as .psa files. For a Fortnite character it writes list.json, with the name and the id of each movement; call it again with one of those ids to get its .psa.",
           {"game": _GAME, "id": {"type": "string"}, "folder": {"type": "string", "description": "Full path of the destination folder."}}, ["game", "id", "folder"], read=False),
     _tool("export_model", "Export a model", "Exports one model with its textures to a folder on this computer: .glb, or .uemodel for characters with bones. "
           "Only for fan work, without commercial purpose.",

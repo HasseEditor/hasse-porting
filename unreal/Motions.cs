@@ -16,8 +16,69 @@ public static class Motions
     // the entrance of the agent, on the screen where the player chooses who to be. Props, cameras and montages stay out
     static readonly Regex Entrance = new(@"/CharSelect/Anims/(?!.*(Montage|_Pose|Camera|_Bomb_|_Compact_|HeroLeaf))CS_[^/]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    // ─────────────────────────────────────────────────────────── Fortnite ──
+    const string Player = "/Game/Animation/Game/MainPlayer/";
+
+    /// <summary>What a Fortnite character can do, by name, in list.json: nothing is brought yet. Each one comes with its own id, "emote|...".</summary>
+    static JsonObject Emotes(Game g, string id, string folder)
+    {
+        if (!id.StartsWith("hero|")) return new JsonObject { ["motions"] = 0 };
+        var p = g.Files;
+        var hero = Read.Main(p, id[5..]);
+        var woman = hero?.GetOrDefault("Gender", new CUE4Parse.UE4.Objects.UObject.FName()).Text?.EndsWith("Female") == true;
+        var list = new List<(string Kind, string Path, string Name, string English)>();
+        void Basic(string kind, string path) { if (Read.Exists(p, path)) list.Add((kind, path, "", "")); }
+        Basic("own", Read.Path(hero, "FrontendAnimMontageIdleOverride"));
+        var menu = Player + "Menu/BR/";
+        foreach (var x in woman ? new[] { "Female_Commando_Idle_01", "Female_Commando_Idle_02", "Female_LobbyIdle_HandOnHip_L" } : ["Male_commando_Idle_1", "Male_commando_Idle_2", "Male_LobbyIdle_HandsDownWide"]) Basic("idle", menu + x);
+        Basic("run", Player + "Locomotion/Medium/Male/Sprint/Sprint_Default");
+        Basic("jog", Player + "Locomotion/Medium/Male/Jog/AssaultRifleRelaxed/M_Jog_ARRelaxed_N");
+        var bag = new System.Collections.Concurrent.ConcurrentBag<(string, string, string, string)>();
+        Parallel.ForEach(p.Files.Keys.Where(k => k.Contains("/Cosmetics/Dances/", StringComparison.OrdinalIgnoreCase) && k.EndsWith(".uasset") && Regex.IsMatch(k, @"/(EID_|Emote_)[^/]*$", RegexOptions.IgnoreCase)).Distinct(), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, path =>
+        {
+            try
+            {
+                var o = Read.Main(p, path);
+                var name = Read.Text(o, "ItemName");
+                if (name.Length == 0 || Regex.IsMatch(name, @"^(TBD|null|\?+|Random)$", RegexOptions.IgnoreCase)) return;
+                var move = woman ? Read.Path(o, "AnimationFemaleOverride", "Animation") : Read.Path(o, "Animation");
+                if (Read.Exists(p, move)) bag.Add(("emote", move, name, Read.English(o, "ItemName")));
+            }
+            catch { /* one bad emote is left out */ }
+        });
+        list.AddRange(bag.GroupBy(x => x.Item2).Select(x => x.MinBy(y => y.Item3, StringComparer.Ordinal)).OrderBy(x => x.Item3, StringComparer.OrdinalIgnoreCase));
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "list.json"), new JsonArray(list.Select(x => (JsonNode) new JsonObject { ["kind"] = x.Kind, ["id"] = "emote|" + x.Path, ["name"] = x.Name, ["english"] = x.English }).ToArray()).ToJsonString());
+        return new JsonObject { ["motions"] = list.Count, ["code"] = "fortnite" };
+    }
+
+    /// <summary>One movement, as a .psa. A montage is a queue of movements: the longest one is the emote, the others are how it starts and ends.</summary>
+    static JsonObject Emote(Game g, string path, string folder)
+    {
+        var o = g.Files.SafeLoadPackageObject(path.Contains('.') ? path : path + "." + path[(path.LastIndexOf('/') + 1)..]);
+        if (o is UAnimMontage m)
+        {
+            var body = m.SlotAnimTracks.Where(x => !x.SlotName.Text.Contains("Fac", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.AnimTrack.AnimSegments ?? []).ToList();
+            o = body.OrderByDescending(x => (x.AnimEndTime - x.AnimStartTime) * Math.Max(1, x.LoopingCount)).Select(x => x.AnimReference is { IsNull: false } r && r.TryLoad(out var y) ? y : null).FirstOrDefault(x => x is UAnimSequence);
+        }
+        if (o is not UAnimSequence a) throw new PortingException("empty", "This movement has nothing to show.");
+        var temp = Path.Combine(folder, "_" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var session = new ExportSession();
+            session.Add(new AnimationExporter(a));
+            session.RunAsync(temp, new ExportOptions(meshFormat: EMeshFormat.ActorX, exportMaterials: false)).GetAwaiter().GetResult();
+            var made = Directory.EnumerateFiles(temp, "*.psa", SearchOption.AllDirectories).FirstOrDefault() ?? throw new PortingException("empty", "This movement has nothing to show.");
+            var target = Path.Combine(folder, Path.GetFileNameWithoutExtension(path.Split('.')[0].Split('/')[^1]) + ".psa");
+            File.Move(made, target, true);
+            return new JsonObject { ["motions"] = 1, ["code"] = "fortnite", ["file"] = target };
+        }
+        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
+
     public static JsonObject Save(Game g, string id, string folder)
     {
+        if (g.Key == "fortnite") return id.StartsWith("emote|") ? Emote(g, id[6..], folder) : Emotes(g, id, folder);
         if (g.Key != "valorant" || !id.StartsWith("agent|")) return new JsonObject { ["motions"] = 0 };
         var code = id.Split('/')[^2];
         var count = 0;

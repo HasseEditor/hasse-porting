@@ -157,9 +157,12 @@ def _unreal_models(key, game):
         saved = {"stamp": stamp, "models": r["items"], "away": r.get("away", 0)}
         if not r["items"]:
             raise PortingError("list", "Could not read the models of %s." % game["name"])
-        with open(cache + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(saved, f, ensure_ascii=False)
-        os.replace(cache + ".tmp", cache)
+        if key == "fortnite" and unreal.online() and not r.get("online"):      # without internet the list is short: it is not kept, so it can grow later
+            stamp = None
+        else:
+            with open(cache + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(saved, f, ensure_ascii=False)
+            os.replace(cache + ".tmp", cache)
     out = [dict(m, size=0) for m in saved["models"]]
     _memory[key] = (stamp, out, [plain(" ".join((m["name"], m.get("english", ""), m["id"].rsplit("/", 1)[-1]))) for m in out], saved["away"])
     return out

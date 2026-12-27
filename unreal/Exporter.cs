@@ -120,13 +120,14 @@ public static class Exporter
         {
             if (g.Files.SafeLoadPackageObject(part.Mesh) is not USkeletalMesh mesh) { missing.Add(part.Mesh); continue; }
             var target = Path.Combine(folder, mesh.Name + ".uemodel");
+            for (var n = 2; files.Contains(target, StringComparer.OrdinalIgnoreCase); n++) target = Path.Combine(folder, mesh.Name + "_" + n + ".uemodel");      // the body and the face may have the same name
+            var own = mesh.SkeletalMaterials.Select(x => new MeshMaterialDto(x)).ToArray();
             using (var dto = new SkeletalMeshDto(mesh, Options))
             {
                 if (dto.LODs.Count == 0) { missing.Add(part.Mesh); continue; }
-                Model.Save(target, mesh, dto);
+                Model.Save(target, mesh, dto, i => Outline(g, Material(g, part, own, i)));
             }
             files.Add(target);
-            var own = mesh.SkeletalMaterials.Select(x => new MeshMaterialDto(x)).ToArray();
             for (var i = 0; i < own.Length; i++)
             {
                 if (Material(g, part, own, i) is not { } m) continue;
@@ -237,9 +238,21 @@ public static class Exporter
         }
     }
 
+    /// <summary>The drawn ones wear a black shell turned inside out: the game shows only its edge, and anywhere else it covers the whole body.</summary>
+    static bool Outline(Game g, UMaterialInterface? m)
+    {
+        if (g.Key != "fortnite") return false;
+        for (var (x, turn) = (m, 0); x != null && turn < 6; turn++)
+        {
+            if (x.Name.Contains("Outline", StringComparison.OrdinalIgnoreCase)) return true;
+            x = x is UMaterialInstanceConstant { Parent: { IsNull: false } up } && up.TryLoad<UMaterialInterface>(out var above) ? above : null;
+        }
+        return false;
+    }
+
     static int Paint(Game g, Glb glb, UMaterialInterface? m, string name, List<string> missing)
     {
-        if (System.Text.RegularExpressions.Regex.IsMatch(name, "worldgridmaterial|hidden_?geo|invisible|collision", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return -1;
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, "worldgridmaterial|hidden_?geo|invisible|collision", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || Outline(g, m)) return -1;
         if (m == null) { missing.Add(name); return glb.Material(name, null, null, null, null, new Vector4(.6f, .6f, .62f, 1), Vector3.Zero, "OPAQUE"); }
         var look = Textures(m);
         byte[]? Png(UTexture? t, Func<byte, byte, byte, byte, (byte, byte, byte, byte)>? each)

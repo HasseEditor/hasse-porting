@@ -19,7 +19,7 @@ import urllib.request
 from . import engine
 from .engine import PortingError
 
-VERSION = "4"
+VERSION = "5"
 # key: (name, folder with the packages, folders that usually hold the game)
 GAMES = {
     "valorant": ("Valorant", "ShooterGame/Content/Paks", ("Riot Games/VALORANT/live", "VALORANT/live")),
@@ -181,6 +181,12 @@ def data_of(key, again=False):
 
 
 # ──────────────────────────────────────────────────────────────── the reader ──
+def online():
+    """Fortnite only installs a small part of its skins; the others come from the public address the game itself uses, one by one, when asked.
+    HASSE_PORTING_ONLINE=0 turns it off."""
+    return os.environ.get("HASSE_PORTING_ONLINE", "1") != "0"
+
+
 def program():
     """hp-unreal's executable, or None when it is not installed yet."""
     forced = os.environ.get("HASSE_PORTING_UNREAL")
@@ -216,7 +222,8 @@ class Reader:
             keys, names = data_of(self.key, again)
             self.p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=engine.home("temp"),
                                       creationflags=0x08004000 if sys.platform == "win32" else 0)      # no window, below normal priority: the editor comes first
-            r = self._send({"cmd": "open", "game": self.key, "paks": self.paks, "tools": engine.home("tools"), "keys": keys, "mappings": names, "language": "pt-BR"})
+            r = self._send({"cmd": "open", "game": self.key, "paks": self.paks, "tools": engine.home("tools"), "keys": keys, "mappings": names, "language": "pt-BR",
+                            "online": engine.home("online") if self.key == "fortnite" and online() else None})
             if "error" not in r:
                 threading.Thread(target=self._rest, args=(self.p,), daemon=True).start()
                 return
@@ -268,4 +275,4 @@ def reader(key, paks):
 def stamp(paks):
     """Changes when the game is updated."""
     s = [(e.name, e.stat().st_size, e.stat().st_mtime_ns) for e in os.scandir(paks) if e.name.endswith((".utoc", ".pak"))]
-    return [os.path.normcase(paks), len(s), sum(x[1] for x in s), max((x[2] for x in s), default=0), VERSION]
+    return [os.path.normcase(paks), len(s), sum(x[1] for x in s), max((x[2] for x in s), default=0), VERSION + ("" if online() else " local")]

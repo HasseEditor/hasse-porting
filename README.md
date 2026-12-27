@@ -16,7 +16,7 @@ Use it in its own window, from the command line, or from any program that speaks
 | --- | --- |
 | Counter-Strike 2, Dota 2, Deadlock, Half-Life: Alyx | Directly from the copy installed by Steam |
 | Valorant (Windows) | Directly from the installed copy: agents with their movements and entrance, weapon skins with every variant grouped in one item, knives, charms, totems |
-| Fortnite (Windows) | Directly from the installed copy: weapons, pickaxes and gliders. Most character skins are not on the computer, because the game downloads them only when they are used |
+| Fortnite (Windows) | Characters with their movements and emotes, back blings, pickaxes, gliders and weapons. The installed copy has only part of them: the others come one by one from the public address the game itself uses, without any account. The first time it downloads the lists (about 400 MB). `HASSE_PORTING_ONLINE=0` turns this off |
 
 The game is found by itself; if it is not, choose its folder. Version 0.2 was tested with full installs of Counter-Strike 2, Valorant and Fortnite. If a model comes out wrong, please [open an issue](https://github.com/HasseEditor/hasse-porting/issues) with its id.
 The weapon skins of Counter-Strike 2 are painted by the game while it runs, so its weapons come with their base look.
@@ -82,7 +82,7 @@ Funciona na janela dele, por comando ou dentro de qualquer programa que fale MCP
 
 - **Não tem arquivo de jogo aqui.** Tudo é lido da cópia que está no seu computador e fica nele.
 - **Ele só lê.** Não muda os arquivos do jogo nem mexe com o jogo aberto.
-- **Jogos:** Counter-Strike 2, Dota 2, Deadlock e Half-Life: Alyx, pela Steam; Valorant e Fortnite, no Windows. Do Fortnite vêm armas, picaretas e asas-delta: a maioria das skins de personagem não fica no computador.
+- **Jogos:** Counter-Strike 2, Dota 2, Deadlock e Half-Life: Alyx, pela Steam; Valorant e Fortnite, no Windows. Do Fortnite vêm personagens com os movimentos e os gestos, mochilas, picaretas, asas-delta e armas. O que não está no computador vem um por um do endereço público que o próprio jogo usa, sem conta nenhuma. Na primeira vez baixa as listas (uns 400 MB).
 - **Valorant e Fortnite são trancados pelos donos.** Para abrir, o programa pergunta ao [UEDB](https://uedb.dev), um serviço público da comunidade, os dados da versão atual, e não guarda isso. A Riot e a Epic não autorizam programas de terceiros nos arquivos delas: **há risco para a sua conta**, e a decisão é sua.
 - **Para instalar:** baixe o `hasse-porting.exe` em [Releases](https://github.com/HasseEditor/hasse-porting/releases/latest) e abra. Como ele não é assinado, o Windows pode pedir confirmação.
 - **Skins de arma do CS** são pintadas pelo jogo na hora, então a arma vem com o visual de fábrica. As do Valorant vêm completas.
