@@ -86,6 +86,7 @@ Funciona na janela dele, por comando ou dentro de qualquer programa que fale MCP
 - **Valorant e Fortnite são trancados pelos donos.** Para abrir, o programa pergunta ao [UEDB](https://uedb.dev), um serviço público da comunidade, os dados da versão atual, e não guarda isso. A Riot e a Epic não autorizam programas de terceiros nos arquivos delas: **há risco para a sua conta**, e a decisão é sua.
 - **Para instalar:** baixe o `hasse-porting.exe` em [Releases](https://github.com/HasseEditor/hasse-porting/releases/latest) e abra. Como ele não é assinado, o Windows pode pedir confirmação.
 - **Skins de arma do CS** são pintadas pelo jogo na hora, então a arma vem com o visual de fábrica. As do Valorant vêm completas.
+- **Counter-Strike 2:** os agentes trazem a lista de movimentos do jogo (cada um vem quando é pedido, em .glb) e as caixas vêm com a animação de abrir e as imagens dos símbolos.
 - **Testado** com o Counter-Strike 2, o Valorant e o Fortnite inteiros.
 
 **Regras:** os modelos são dos donos dos jogos. Use só em trabalho de fã, sem fim comercial, e não repasse os arquivos. Vídeo de cliente, anúncio e produto precisam de permissão do dono. Leia também os termos do jogo, que podem limitar a extração.

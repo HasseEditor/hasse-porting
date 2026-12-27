@@ -19,7 +19,7 @@ SHELVES = {
         ("Charms", r"^weapons/keychains/"),
         ("Gloves", r"^agents/.*/glove_"),
         ("Knives", r"^weapons/models/knife/"),
-        ("Cases", r"^models/crates/|weapon_?case|capsule"),
+        ("Cases", r"^models/props/crates/(csgo_drop_crate|cs2_drop_crate|crate_)(?!.*_(anims|lock)\.)|^models/crates/|weapon_?case|capsule"),
         ("Agents", r"^agents/models/(ctm|tm)_"),
         ("Weapons", r"^weapons/models/"),
     ),
@@ -94,7 +94,7 @@ def models(key):
     if key in unreal.GAMES:
         return _unreal_models(key, game)
     st = os.stat(game["package"])
-    stamp = [os.path.normcase(game["package"]), st.st_size, st.st_mtime_ns, engine.VERSION, 3]
+    stamp = [os.path.normcase(game["package"]), st.st_size, st.st_mtime_ns, engine.VERSION, 4]
     if _memory.get(key, (None,))[0] == stamp:
         return _memory[key][1]
     cache = os.path.join(engine.home("lists"), key + ".json")
@@ -127,7 +127,7 @@ def models(key):
         k = known.get(p.rsplit("/", 1)[-1].split(".")[0].lower())
         if k:
             m.update(name=k[0], icon=k[1], english=k[2])
-        elif known and m["shelf"] in ("Agents", "Weapons", "Knives", "Gloves", "Charms"):      # magazines, bullets and other loose pieces
+        elif known and m["shelf"] in ("Agents", "Weapons", "Knives", "Gloves", "Charms", "Cases"):      # magazines, bullets and other loose pieces
             m["shelf"] = OTHER
         out.append(m)
     seen = {}
@@ -204,12 +204,14 @@ def icon(key, model_id, file):
 
 
 def motions(key, model_id, folder):
-    """The movements of a character, as .psa files in the folders the game keeps them. Returns {motions, code}."""
-    if key not in unreal.GAMES:
+    """The movements of a character, as .psa files in the folders the game keeps them (.glb for Counter-Strike 2). Returns {motions, code}."""
+    if key not in unreal.GAMES and key != "cs2":
         return {"motions": 0}
     if not folder or not os.path.isabs(folder):
         raise PortingError("folder", "Choose a full folder path.")
     os.makedirs(folder, exist_ok=True)
+    if key == "cs2":
+        return cs2.motions(_game(key)["package"], model_id, folder)
     return unreal.reader(key, _game(key)["package"]).ask(cmd="motions", id=model_id, folder=folder)
 
 
@@ -263,6 +265,14 @@ def images_of(glb):
             raise PortingError("export", "The exported file is not a valid .glb.")
         data = json.loads(f.read(length))
     return [urllib.parse.unquote(i["uri"]) for i in data.get("images", []) if i.get("uri") and not i["uri"].startswith("data:")], bool(data.get("meshes"))
+
+
+def materials_of(glb):
+    """The game files of the materials of a .glb."""
+    with open(glb, "rb") as f:
+        length = struct.unpack("<4sIII4s", f.read(20))[3]
+        data = json.loads(f.read(length))
+    return [n for n in (m.get("extras", {}).get("vmat", {}).get("Name", "") for m in data.get("materials", [])) if n.endswith(".vmat")]
 
 
 def body_material(glb, old):
@@ -320,6 +330,8 @@ def export(key, model_id, folder, animations=False):
         final = os.path.join(folder, _safe(game["name"]), "Skins" if paint else _safe(model["shelf"]), "%s %s" % (_safe(model["name"]), tag))
         os.makedirs(final, exist_ok=True)
         extra = {"paint": cs2.recipe(game["package"], paint, body_material(glb, paint["old"]), final)} if paint else {}
+        if model["shelf"] == "Cases" and key == "cs2":
+            extra["decals"] = cs2.decals(game["package"], materials_of(glb), final)
         files = []
         for name in dict.fromkeys(images + [base + ".glb"]):      # the model goes last: whoever sees it finds the textures ready
             source = os.path.normpath(os.path.join(os.path.dirname(glb), name))

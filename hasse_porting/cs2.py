@@ -12,7 +12,7 @@ from .engine import PortingError
 
 PAINTED = "panorama/images/econ/default_generated/"
 VMATS = "materials/models/weapons/customization/paints/vmats/%s.vmat"
-PICTURES = ("panorama/images/econ/characters/", "panorama/images/econ/weapons/base_weapons/", "panorama/images/econ/keychains/")
+PICTURES = ("panorama/images/econ/characters/", "panorama/images/econ/weapons/base_weapons/", "panorama/images/econ/keychains/", "panorama/images/econ/weapon_cases/")
 _TOKEN = re.compile(r'//[^\n]*|"((?:[^"\\]|\\.)*)"|([{}])', re.S)
 
 
@@ -229,3 +229,78 @@ def picture(package, inside, stamp):
             f.write(stamp)
     p = os.path.join(root, "panorama", "images", *("%s_png.png" % inside).split("/"))
     return p if os.path.isfile(p) else None
+
+
+def decals(package, vmats, folder):
+    """The symbols painted over a material (the logo of a case): {material: [picture, transparency]}. The .glb only knows the paint below them."""
+    work, found = tempfile.mkdtemp(prefix="decal_", dir=engine.home("temp")), {}
+    try:
+        for vmat in dict.fromkeys(vmats):
+            try:
+                with open(_take(package, vmat + "_c", work, True)[:-2], encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            except (PortingError, OSError):
+                continue
+            files = []
+            for name in ("TextureDecal", "TextureDecalTranslucency"):
+                m = re.search(r'"%s"\s+"([^"\[]+\.png)"' % name, text)
+                source = os.path.join(work, *m[1].split("/")) if m else ""
+                if os.path.isfile(source):
+                    files.append(os.path.join(folder, os.path.basename(source)))
+                    shutil.copyfile(source, files[-1])
+            if len(files) == 2:
+                found[vmat] = files
+        return found
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ── the movements of the agents: every one of them shares the same skeleton
+ANIMS = "animation/anims/"
+KINDS = (("pose", r"ui_anims/inventory_pose/"), ("celebrate", r"ui_anims/end_round/celebrate/"), ("defeat", r"ui_anims/end_round/defeat/"), ("mvp", r"ui_anims/mvp/"),
+         ("intro", r"ui_anims/(intro_anims|team_select|wingman|rush)/"), ("menu", r"ui_anims/main_menu/"), ("buy", r"ui_anims/buy_menu/"),
+         ("base", r"world/(rifle|pistol|knife)/_default_\w+/(idle(_crouch)?|(run|walk|crouch)_[nsew]|jump_stand|inair_stand)_(rifle|pistol|knife)$"),
+         ("weapon", r"world/(rifle|pistol|knife|grenade|equipment)/(?!_default_(rifle|pistol|knife))\w+/(?!turn_)"), ("death", r"world/shared/death_(?!poses)"), ("defuse", r"world/shared/defuse/"))
+_CLIPS = {}
+
+
+def motions(package, model_id, folder):
+    """For an agent, writes list.json with every movement it can do ({id, kind, name}). For one of those ids, brings that movement as .glb."""
+    if model_id.startswith("clip|"):
+        inside = model_id[5:]
+        if not re.fullmatch(r"animation/anims/[\w/]+\.vnmclip_c", inside):
+            raise PortingError("model_unknown", "This movement is not in the game.")
+        work = tempfile.mkdtemp(prefix="clip_", dir=engine.home("temp"))
+        try:
+            code, out, err = engine.run(["-i", package, "-o", work, "-f", inside, "-d", "--gltf_export_format", "glb", "--gltf_export_animations"])
+            made = os.path.join(work, *inside.split("/"))[:-len(".vnmclip_c")] + ".glb"
+            if code or not os.path.isfile(made):
+                raise PortingError("export", "This movement could not be exported. %s" % (err or out).strip()[-200:])
+            final = os.path.join(folder, _stem(inside) + ".glb")
+            shutil.move(made, final)
+            return {"motions": 1, "file": final}
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    side = re.match(r"agents/models/(ctm|tm)_", model_id)
+    if not side:
+        return {"motions": 0}
+    st = os.stat(package)
+    if package not in _CLIPS or _CLIPS[package][0] != st.st_mtime_ns:
+        _code, out, _err = engine.run(["-i", package, "--vpk_list", "-e", "vnmclip_c"])
+        _CLIPS[package] = st.st_mtime_ns, sorted(set(re.findall(r"^(animation/anims/\S+?\.vnmclip(?:\+\w+\.vnmclip)?_c)", out.replace("\\", "/"), re.M)))
+    every = _CLIPS[package][1]
+    delta = {x.replace(".vnmclip+non_additive", "") for x in every if "+non_additive" in x}      # these only hold the difference to another pose
+    mine, rows = "ct" if side[1] == "ctm" else "t", []
+    for x in every:
+        if "+" in x or x in delta or x.endswith(("_silent.vnmclip_c", "_gun.vnmclip_c")):
+            continue
+        p = x[len(ANIMS):-len(".vnmclip_c")]
+        kind = next((k for k, r in KINDS if re.match(r, p)), None)
+        if kind is None or kind in ("menu", "buy") and "/%s/" % mine not in p:
+            continue
+        rows.append({"id": "clip|" + x, "kind": kind, "name": "", "own": "/%s/" % mine in p})
+    order = [k for k, _r in KINDS]
+    rows.sort(key=lambda r: (order.index(r["kind"]), not r["own"], r["id"]))
+    with open(os.path.join(folder, "list.json"), "w", encoding="utf-8") as f:
+        json.dump(rows, f)
+    return {"motions": len(rows)}
