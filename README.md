@@ -19,7 +19,7 @@ Use it in its own window, from the command line, or from any program that speaks
 | Fortnite (Windows) | Characters with their movements and emotes, back blings, pickaxes, gliders and weapons. The installed copy has only part of them: the others come one by one from the public address the game itself uses, without any account. The first time it downloads the lists (about 400 MB). `HASSE_PORTING_ONLINE=0` turns this off |
 
 The game is found by itself; if it is not, choose its folder. Version 0.2 was tested with full installs of Counter-Strike 2, Valorant and Fortnite. If a model comes out wrong, please [open an issue](https://github.com/HasseEditor/hasse-porting/issues) with its id.
-The weapon skins of Counter-Strike 2 are painted by the game while it runs, so its weapons come with their base look.
+The weapon skins of Counter-Strike 2 are painted by the game while it runs. The export of a skin brings the weapon in its base look, plus a `paint` folder with the colors, the pattern and the masks of that skin; Hasse Studio puts them together.
 
 ## Install
 

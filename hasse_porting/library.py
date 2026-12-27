@@ -94,7 +94,7 @@ def models(key):
     if key in unreal.GAMES:
         return _unreal_models(key, game)
     st = os.stat(game["package"])
-    stamp = [os.path.normcase(game["package"]), st.st_size, st.st_mtime_ns, engine.VERSION, 2]
+    stamp = [os.path.normcase(game["package"]), st.st_size, st.st_mtime_ns, engine.VERSION, 3]
     if _memory.get(key, (None,))[0] == stamp:
         return _memory[key][1]
     cache = os.path.join(engine.home("lists"), key + ".json")
@@ -109,16 +109,16 @@ def models(key):
         rows = read_listing(out)
         if code or not rows:
             raise PortingError("list", "Could not read the models of %s. %s" % (game["name"], err.strip()[-300:]))
-        known = {}
+        known, paints = {}, []
         if key == "cs2":
             try:
-                known = cs2.items(game["package"])
+                known, paints = cs2.items(game["package"])
             except (PortingError, OSError, ValueError):     # the item list changed its format: the models still come, with plain names
                 pass
         with open(cache + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"stamp": stamp, "models": rows, "known": known}, f, ensure_ascii=False)
+            json.dump({"stamp": stamp, "models": rows, "known": known, "paints": paints}, f, ensure_ascii=False)
         os.replace(cache + ".tmp", cache)
-        saved = {"known": known}
+        saved = {"known": known, "paints": paints}
     known, out = saved.get("known") or {}, []
     for p, s in rows:
         if HIDDEN.search(p) or key == "cs2" and p.startswith("characters/"):      # small files that only point to the agents
@@ -136,6 +136,15 @@ def models(key):
             n = seen[m["shelf"], m["name"]] = seen.get((m["shelf"], m["name"]), 0) + 1
             if n > 1:
                 m["name"] += " %d" % n
+    bare = {}
+    for m in out:
+        if m["shelf"] in ("Weapons", "Knives"):
+            bare.setdefault(m["id"].rsplit("/", 1)[-1].split(".")[0].lower(), m)
+    for p in saved.get("paints") or ():                     # each weapon opens a list of its own, with everything it can wear
+        m = bare.get(p["of"])
+        if m:
+            m["skins"] = m.get("skins", 0) + 1
+            out.append({"id": "paint|%s|%s" % (m["id"], p["kit"]), "name": "%s | %s" % (m["name"], p["name"]), "english": "%s | %s" % (m.get("english", ""), p["english"]), "shelf": m["id"], "size": 0, "icon": p["icon"], "of": m["id"], "paint": p})
     _memory[key] = (stamp, out, [plain(" ".join((m["name"], m.get("english", ""), m["id"]))) for m in out])      # ready to search, once
     return out
 
@@ -183,7 +192,11 @@ def icon(key, model_id, file):
         raise PortingError("folder", "Choose a full path ending in %s." % end)
     os.makedirs(os.path.dirname(file), exist_ok=True)
     if key == "cs2":
-        source = cs2.picture(_game(key)["package"], model["icon"], json.dumps(_memory[key][0]))
+        package, stamp = _game(key)["package"], json.dumps(_memory[key][0])
+        if model.get("paint"):
+            source = cs2.painted_picture(package, model["icon"], stamp, [m["icon"] for m in models(key) if m.get("of") == model["of"]])
+        else:
+            source = cs2.picture(package, model["icon"], stamp)
         if source:
             shutil.copyfile(source, file)
         return bool(source)
@@ -211,6 +224,8 @@ def shelves(key):
     rows = models(key)
     ids = {m["id"] for m in rows}
     for m in rows:
+        if m.get("of"):                                     # it is inside its weapon
+            continue
         if _first(m["id"]) != m["id"] and _first(m["id"]) in ids:      # another color of a skin already counted
             continue
         count[m["shelf"]] = count.get(m["shelf"], 0) + 1
@@ -250,6 +265,20 @@ def images_of(glb):
     return [urllib.parse.unquote(i["uri"]) for i in data.get("images", []) if i.get("uri") and not i["uri"].startswith("data:")], bool(data.get("meshes"))
 
 
+def body_material(glb, old):
+    """The game file of the material a paint goes on: the weapon has one body for the older paints and another for the new ones."""
+    with open(glb, "rb") as f:
+        length = struct.unpack("<4sIII4s", f.read(20))[3]
+        data = json.loads(f.read(length))
+    meshes = data["meshes"]
+    mesh = next((m for m in meshes if ("legacy" in m.get("name", "")) == old), meshes[0])
+    names = [data["materials"][p["material"]].get("extras", {}).get("vmat", {}).get("Name", "") for p in mesh["primitives"] if "material" in p]
+    found = next((n for n in names if n and "sticker" not in n), None)
+    if not found:
+        raise PortingError("export", "This weapon has no place for paint.")
+    return found
+
+
 def _safe(text):
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", text).strip(" .")
     return re.sub(r"\s+", " ", text)[:80] or "Model"
@@ -263,6 +292,9 @@ def export(key, model_id, folder, animations=False):
         raise PortingError("model_unknown", "This model is not in the game.")
     if not folder or not os.path.isabs(folder):
         raise PortingError("folder", "Choose a full folder path to save the model.")
+    paint = model.get("paint")
+    if paint:
+        model_id = model["of"]
     if key in unreal.GAMES:
         tag = hashlib.sha256(model_id.encode("utf-8")).hexdigest()[:6]
         final = os.path.join(folder, _safe(game["name"]), _safe(model["shelf"]), "%s %s" % (_safe(model["name"]), tag))
@@ -284,9 +316,10 @@ def export(key, model_id, folder, animations=False):
         if not mesh:
             raise PortingError("empty", "This file has no visible model, only movement or physics.")
         # the same name may exist in two folders of the game, so the id is part of the folder name
-        tag = hashlib.sha256(model_id.encode("utf-8")).hexdigest()[:6]
-        final = os.path.join(folder, _safe(game["name"]), _safe(model["shelf"]), "%s %s" % (_safe(model["name"]), tag))
+        tag = hashlib.sha256(model["id"].encode("utf-8")).hexdigest()[:6]
+        final = os.path.join(folder, _safe(game["name"]), "Skins" if paint else _safe(model["shelf"]), "%s %s" % (_safe(model["name"]), tag))
         os.makedirs(final, exist_ok=True)
+        extra = {"paint": cs2.recipe(game["package"], paint, body_material(glb, paint["old"]), final)} if paint else {}
         files = []
         for name in dict.fromkeys(images + [base + ".glb"]):      # the model goes last: whoever sees it finds the textures ready
             source = os.path.normpath(os.path.join(os.path.dirname(glb), name))
@@ -300,6 +333,6 @@ def export(key, model_id, folder, animations=False):
         with open(os.path.join(final, "SOURCE.txt"), "w", encoding="utf-8") as f:
             f.write(NOTICE % (game["name"], model_id, time.strftime("%Y-%m-%d")))
         missing = sorted(set(re.findall(r'Failed to load "([^"]+\.(?:vmat|vtex)_c)"', out + err)))
-        return {"file": files[-1], "files": files, "missing": missing}
+        return {"file": files[-1], "files": files, "missing": missing, **extra}
     finally:
         shutil.rmtree(work, ignore_errors=True)
