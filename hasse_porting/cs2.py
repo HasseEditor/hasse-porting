@@ -1,4 +1,4 @@
-"""Counter-Strike 2: the names and the pictures the game itself uses for its agents, weapons, knives, gloves and charms.
+"""Counter-Strike 2: the names and the pictures the game itself uses for its agents, weapons, knives, gloves, charms and maps.
 
 They come out of the installed game (the item list, the Portuguese texts and the inventory pictures) and are kept in this program's folder."""
 import json
@@ -7,12 +7,12 @@ import re
 import shutil
 import tempfile
 
-from . import engine
+from . import engine, maps
 from .engine import PortingError
 
 PAINTED = "panorama/images/econ/default_generated/"
 VMATS = "materials/models/weapons/customization/paints/vmats/%s.vmat"
-PICTURES = ("panorama/images/econ/characters/", "panorama/images/econ/weapons/base_weapons/", "panorama/images/econ/keychains/", "panorama/images/econ/weapon_cases/")
+PICTURES = ("panorama/images/econ/characters/", "panorama/images/econ/weapons/base_weapons/", "panorama/images/econ/keychains/", "panorama/images/econ/weapon_cases/", "panorama/images/map_icons/screenshots/360p/")
 _TOKEN = re.compile(r'//[^\n]*|"((?:[^"\\]|\\.)*)"|([{}])', re.S)
 
 
@@ -52,7 +52,7 @@ def _take(package, inside, folder, decompile=False):
 
 
 def items(package):
-    """({file name of the model: (name on the screen, picture inside the game, English name)}, the painted weapons)"""
+    """({file name of the model: (name on the screen, picture inside the game, English name)}, the painted weapons, the maps with their areas)"""
     work = tempfile.mkdtemp(prefix="cs2_", dir=engine.home("temp"))
     try:
         def text(inside):
@@ -89,7 +89,7 @@ def items(package):
     for d in game.get("keychain_definitions", {}).values():
         if isinstance(d, dict) and say(d.get("loc_name", "")):
             found.setdefault(_stem(d.get("pedestal_display_model") or d.get("name", "")), (say(d["loc_name"]), d.get("image_inventory", ""), say(d["loc_name"], 1)))
-    return found, _paints(package, game, value, say)
+    return found, _paints(package, game, value, say), maps.rows(package, say)
 
 
 def _paints(package, game, value, say):

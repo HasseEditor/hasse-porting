@@ -2,6 +2,7 @@
 
 No game and no extractor are needed: a fake Steam folder and a fake extractor stand in for them.
 """
+import array
 import json
 import os
 import shutil
@@ -14,7 +15,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from hasse_porting import cs2, engine, library, server, steam, unreal  # noqa: E402
+from hasse_porting import cs2, engine, library, maps, server, steam, unreal  # noqa: E402
 
 AK, SAS = "weapons/models/ak47/weapon_rif_ak47.vmdl_c", "agents/models/ctm_sas/ctm_sas.vmdl_c"
 LISTING = "\r\n".join("%s CRC:00d9a1dcca size:%d" % x for x in (
@@ -28,6 +29,55 @@ def glb(images=(), meshes=1):
     data = json.dumps({"asset": {"version": "2.0"}, "images": [{"uri": i} for i in images], "meshes": [{}] * meshes}).encode()
     data += b" " * (-len(data) % 4)
     return struct.pack("<4sIII4s", b"glTF", 2, 20 + len(data), len(data), b"JSON") + data
+
+
+def floor(path, half=10.0):
+    """A square floor of 2 triangles, `half` metres to each side of the middle, with one picture on it."""
+    pos = array.array("f", [-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half])
+    uv, index = array.array("f", [0, 0, 1, 0, 1, 1, 0, 1]), array.array("H", [0, 1, 2, 0, 2, 3])
+    body = pos.tobytes() + uv.tobytes() + index.tobytes()
+    data = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(body)}], "scenes": [{"nodes": [0, 1]}], "nodes": [{"name": "floor", "mesh": 0}, {"name": "tool", "mesh": 1}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48}, {"buffer": 0, "byteOffset": 48, "byteLength": 32}, {"buffer": 0, "byteOffset": 80, "byteLength": 12}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-half, 0, -half], "max": [half, 0, half]},
+                          {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2"}, {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": m}]} for m in (1, 0)],
+            "materials": [{"name": "clip", "extras": {"vmat": {"Name": "materials/tools/toolsclip.vmat"}}}, {"name": "sand", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}}],
+            "textures": [{"source": 0}, {"source": 1}], "images": [{"uri": "other.png"}, {"uri": "sand%20a.png"}]}
+    head = json.dumps(data).encode()
+    head += b" " * (-len(head) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sIII4s", b"glTF", 2, 28 + len(head) + len(body), len(head), b"JSON") + head + struct.pack("<I4s", len(body), b"BIN\0") + body)
+
+
+class Maps(unittest.TestCase):
+    def test_places_of_the_entity_list(self):
+        text = '====1====\nplace_name   "Middle"\nclassname   "env_cs_place"\norigin   [ 1.0, 2.0, 3.0 ]\nmodel   resource_name:"maps/a/b.vmdl"\n\n====2====\nclassname   "light"\nplace_name   "No"\n'
+        self.assertEqual(maps.read_places(text), [("Middle", [1.0, 2.0, 3.0], "maps/a/b.vmdl")])
+
+    def test_the_cut_is_straight(self):
+        with tempfile.TemporaryDirectory() as d:
+            whole, piece = os.path.join(d, "whole.glb"), os.path.join(d, "piece.glb")
+            floor(whole)
+            self.assertEqual(maps.cut(whole, [([-2.0, -1.0, -3.0], [2.0, 1.0, 3.0])], piece), ["sand a.png"])      # only the picture that is seen
+            data, start = maps._glb(piece)
+            self.assertEqual(len(data["meshes"]), 1)        # the tool surface, which the game never draws, is gone
+            p = data["meshes"][0]["primitives"][0]
+            a = data["accessors"][p["attributes"]["POSITION"]]
+            self.assertEqual((a["min"], a["max"]), ([-3.0, 0.0, -4.0], [3.0, 0.0, 4.0]))      # the area and one more metre to each side
+            with open(piece, "rb") as f:
+                body = f.read()[start:]
+            read = lambda i, kind, n: struct.unpack_from("<%d%s" % (data["accessors"][i]["count"] * n, kind), body, data["bufferViews"][data["accessors"][i]["bufferView"]]["byteOffset"])
+            pos, uv, index = read(p["attributes"]["POSITION"], "f", 3), read(p["attributes"]["TEXCOORD_0"], "f", 2), read(p["indices"], "I", 1)
+            size = 0
+            for k in range(0, len(index), 3):
+                (ax, az), (bx, bz), (cx, cz) = ((pos[i * 3], pos[i * 3 + 2]) for i in index[k:k + 3])
+                size += abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2
+            self.assertAlmostEqual(size, 48.0, 3)           # 6 by 8 metres, without holes
+            for i in range(len(pos) // 3):                  # and the picture did not slide
+                self.assertAlmostEqual(uv[i * 2], (pos[i * 3] + 10) / 20, 5)
+                self.assertAlmostEqual(uv[i * 2 + 1], (pos[i * 3 + 2] + 10) / 20, 5)
+            with self.assertRaises(engine.PortingError):
+                maps.cut(whole, [([50.0, 0.0, 50.0], [60.0, 1.0, 60.0])], piece)
 
 
 class Base(unittest.TestCase):

@@ -10,7 +10,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import cs2, engine, steam, unreal
+from . import cs2, engine, maps, steam, unreal
 from .engine import PortingError
 
 # game: ((shelf, pattern), ...). The first match wins; everything else goes to "Props".
@@ -29,7 +29,7 @@ SHELVES = {
 }
 OTHER = "Props"
 # shelves that come first, in this order; the other ones (one per weapon, in Valorant) follow by name
-FIRST = {"cs2": ("Agents", "Weapons", "Knives", "Gloves", "Charms", "Cases"), "valorant": ("Agents", "Knives", "Charms", "Totems"), "fortnite": ("Characters", "Backpacks", "Pickaxes", "Gliders", "Weapons")}
+FIRST = {"cs2": ("Agents", "Weapons", "Knives", "Gloves", "Charms", "Cases", "Maps"), "valorant": ("Agents", "Knives", "Charms", "Totems", "Maps"), "fortnite": ("Characters", "Backpacks", "Pickaxes", "Gliders", "Weapons")}
 HIDDEN = re.compile(r"(^|/)(editor|dev|tools|error)/|/error\.vmdl_c$|_(gib|physics|collision)\w*\.vmdl_c$", re.I)
 NOTICE = (
     "Exported by Hasse Porting from a game installed on this computer.\n"
@@ -94,7 +94,7 @@ def models(key):
     if key in unreal.GAMES:
         return _unreal_models(key, game)
     st = os.stat(game["package"])
-    stamp = [os.path.normcase(game["package"]), st.st_size, st.st_mtime_ns, engine.VERSION, 4]
+    stamp = [os.path.normcase(game["package"]), st.st_size, st.st_mtime_ns, engine.VERSION, 5] + ([maps.stamp(game["package"])] if key == "cs2" else [])
     if _memory.get(key, (None,))[0] == stamp:
         return _memory[key][1]
     cache = os.path.join(engine.home("lists"), key + ".json")
@@ -109,16 +109,16 @@ def models(key):
         rows = read_listing(out)
         if code or not rows:
             raise PortingError("list", "Could not read the models of %s. %s" % (game["name"], err.strip()[-300:]))
-        known, paints = {}, []
+        known, paints, places = {}, [], []
         if key == "cs2":
             try:
-                known, paints = cs2.items(game["package"])
+                known, paints, places = cs2.items(game["package"])
             except (PortingError, OSError, ValueError):     # the item list changed its format: the models still come, with plain names
                 pass
         with open(cache + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"stamp": stamp, "models": rows, "known": known, "paints": paints}, f, ensure_ascii=False)
+            json.dump({"stamp": stamp, "models": rows, "known": known, "paints": paints, "maps": places}, f, ensure_ascii=False)
         os.replace(cache + ".tmp", cache)
-        saved = {"known": known, "paints": paints}
+        saved = {"known": known, "paints": paints, "maps": places}
     known, out = saved.get("known") or {}, []
     for p, s in rows:
         if HIDDEN.search(p) or key == "cs2" and p.startswith("characters/"):      # small files that only point to the agents
@@ -145,6 +145,7 @@ def models(key):
         if m:
             m["skins"] = m.get("skins", 0) + 1
             out.append({"id": "paint|%s|%s" % (m["id"], p["kit"]), "name": "%s | %s" % (m["name"], p["name"]), "english": "%s | %s" % (m.get("english", ""), p["english"]), "shelf": m["id"], "size": 0, "icon": p["icon"], "of": m["id"], "paint": p})
+    out += saved.get("maps") or []                         # each map opens a list of its areas
     _memory[key] = (stamp, out, [plain(" ".join((m["name"], m.get("english", ""), m["id"]))) for m in out])      # ready to search, once
     return out
 
@@ -173,6 +174,13 @@ def _unreal_models(key, game):
                 json.dump(saved, f, ensure_ascii=False)
             os.replace(cache + ".tmp", cache)
     out = [dict(m, size=0) for m in saved["models"]]
+    areas = {}
+    for m in out:                                           # each map opens a list of its areas
+        if m.get("of"):
+            areas[m["of"]] = areas.get(m["of"], 0) + 1
+    for m in out:
+        if m["id"] in areas:
+            m["areas"] = areas[m["id"]]
     _memory[key] = (stamp, out, [plain(" ".join((m["name"], m.get("english", ""), m["id"].rsplit("/", 1)[-1]))) for m in out], saved["away"])
     return out
 
@@ -231,7 +239,8 @@ def shelves(key):
         if _first(m["id"]) != m["id"] and _first(m["id"]) in ids:      # another color of a skin already counted
             continue
         count[m["shelf"]] = count.get(m["shelf"], 0) + 1
-        if m.get("icon") and m["shelf"] not in cover:       # the game's own picture of one of its items stands for the shelf
+        plain_one = "/Standard/" in m["id"]                 # a weapon is shown as it comes from the factory
+        if m.get("icon") and (m["shelf"] not in cover or plain_one):       # the game's own picture of one of its items stands for the shelf
             cover[m["shelf"]] = {"id": m["id"], "name": m["name"]}
     order = list(FIRST[key]) + sorted(set(count) - set(FIRST[key])) if key in FIRST else [n for n, _p in SHELVES[key]] + [OTHER]
     return [dict({"name": n, "models": count[n]}, **({"cover": cover[n]} if n in cover else {})) for n in order if n in count]
@@ -302,17 +311,27 @@ def export(key, model_id, folder, animations=False):
         raise PortingError("model_unknown", "This model is not in the game.")
     if not folder or not os.path.isabs(folder):
         raise PortingError("folder", "Choose a full folder path to save the model.")
+    if model.get("areas"):
+        raise PortingError("model_unknown", "A whole map does not fit in a scene. Choose one of its areas.")
+    if model.get("boxes"):
+        tag = hashlib.sha256(model_id.encode("utf-8")).hexdigest()[:6]
+        final = os.path.join(folder, _safe(game["name"]), "Maps", "%s %s" % (_safe(model["name"]), tag))
+        os.makedirs(final, exist_ok=True)
+        files = maps.export(game["package"], model, final)
+        with open(os.path.join(final, "SOURCE.txt"), "w", encoding="utf-8") as f:
+            f.write(NOTICE % (game["name"], model_id, time.strftime("%Y-%m-%d")))
+        return {"file": files[-1], "files": files, "missing": [], "boxes": model["boxes"]}
     paint = model.get("paint")
     if paint:
         model_id = model["of"]
     if key in unreal.GAMES:
         tag = hashlib.sha256(model_id.encode("utf-8")).hexdigest()[:6]
-        final = os.path.join(folder, _safe(game["name"]), _safe(model["shelf"]), "%s %s" % (_safe(model["name"]), tag))
+        final = os.path.join(folder, _safe(game["name"]), "Maps" if model.get("of") else _safe(model["shelf"]), "%s %s" % (_safe(model["name"]), tag))
         os.makedirs(final, exist_ok=True)
         r = unreal.reader(key, game["package"]).ask(cmd="export", id=model_id, folder=final)
         with open(os.path.join(final, "SOURCE.txt"), "w", encoding="utf-8") as f:
             f.write(NOTICE % (game["name"], model_id, time.strftime("%Y-%m-%d")))
-        return {"file": r["file"], "files": [os.path.join(final, n) for n in sorted(os.listdir(final))], "parts": r["parts"], "missing": r["missing"]}
+        return {"file": r["file"], "files": [os.path.join(final, n) for n in sorted(os.listdir(final))], "parts": r["parts"], "missing": r["missing"], **({"boxes": r["boxes"]} if r.get("boxes") else {})}
     work = tempfile.mkdtemp(prefix="export_", dir=engine.home("temp"))
     try:
         args = ["-i", game["package"], "-o", work + os.sep, "-f", model_id, "-d", "--gltf_export_format", "glb",

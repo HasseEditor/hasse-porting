@@ -25,7 +25,7 @@ public static class Commands
             case "json":
                 return new JsonObject { ["json"] = JsonConvert.SerializeObject(g.Files.LoadPackage(S(m, "id")).GetExports(), Formatting.Indented) };
             case "catalog":
-                return new JsonObject { ["items"] = new JsonArray(Catalog.Build(g).Select(x => (JsonNode) new JsonObject { ["id"] = x.Id, ["name"] = x.Name, ["shelf"] = x.Shelf, ["icon"] = x.Icon, ["english"] = x.English }).ToArray()), ["away"] = Catalog.Away, ["online"] = g.Net?.Lists ?? 0 };
+                return new JsonObject { ["items"] = new JsonArray(Catalog.Build(g).Select(x => (JsonNode) new JsonObject { ["id"] = x.Id, ["name"] = x.Name, ["shelf"] = x.Shelf, ["icon"] = x.Icon, ["english"] = x.English, ["of"] = x.Of.Length > 0 ? x.Of : null }).ToArray()), ["away"] = Catalog.Away, ["online"] = g.Net?.Lists ?? 0 };
             case "parts":
                 return new JsonObject { ["parts"] = new JsonArray(Compose.Parts(g, S(m, "id")).Parts.Select(x => (JsonNode) new JsonObject { ["mesh"] = x.Mesh, ["materials"] = new JsonArray(x.Materials.Select(y => (JsonNode) y).ToArray()) }).ToArray()) };
             case "icon":
@@ -35,7 +35,7 @@ public static class Commands
             case "motions":
                 return Motions.Save(g, S(m, "id"), S(m, "folder"));
             case "export":
-                return Exporter.Run(g, S(m, "id"), S(m, "folder"));
+                return S(m, "id").StartsWith("map|") ? Maps.Run(g, S(m, "id"), S(m, "folder")) : Exporter.Run(g, S(m, "id"), S(m, "folder"));
         }
         throw new PortingException("unknown", "Unknown command.");
     }

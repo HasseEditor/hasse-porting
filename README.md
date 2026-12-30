@@ -19,7 +19,7 @@ Use it in its own window, from the command line, or from any program that speaks
 | Fortnite (Windows) | Characters with their movements and emotes, back blings, pickaxes, gliders and weapons. The installed copy has only part of them: the others come one by one from the public address the game itself uses, without any account. The first time it downloads the lists (about 400 MB). `HASSE_PORTING_ONLINE=0` turns this off |
 
 The game is found by itself; if it is not, choose its folder. Version 0.2 was tested with full installs of Counter-Strike 2, Valorant and Fortnite. If a model comes out wrong, please [open an issue](https://github.com/HasseEditor/hasse-porting/issues) with its id.
-The weapon skins of Counter-Strike 2 are painted by the game while it runs. The export of a skin brings the weapon in its base look, plus a `paint` folder with the colors, the pattern and the masks of that skin; Hasse Studio puts them together.
+The maps of Counter-Strike 2 come one area at a time (Bombsite A, Middle, Palace Interior…), with the names the game itself uses. The maps of Valorant come the same way (A Site, Mid, Attack Spawn…). The weapon skins of Counter-Strike 2 are painted by the game while it runs. The export of a skin brings the weapon in its base look, plus a `paint` folder with the colors, the pattern and the masks of that skin; Hasse Studio puts them together.
 
 ## Install
 
@@ -86,6 +86,7 @@ Funciona na janela dele, por comando ou dentro de qualquer programa que fale MCP
 - **Valorant e Fortnite são trancados pelos donos.** Para abrir, o programa pergunta ao [UEDB](https://uedb.dev), um serviço público da comunidade, os dados da versão atual, e não guarda isso. A Riot e a Epic não autorizam programas de terceiros nos arquivos delas: **há risco para a sua conta**, e a decisão é sua.
 - **Para instalar:** baixe o `hasse-porting.exe` em [Releases](https://github.com/HasseEditor/hasse-porting/releases/latest) e abra. Como ele não é assinado, o Windows pode pedir confirmação.
 - **Skins de arma do CS** são pintadas pelo jogo na hora, então a arma vem com o visual de fábrica. As do Valorant vêm completas.
+- **Mapas do Counter-Strike 2 e do Valorant:** vêm uma área por vez (Topo do meio, Ponto A, Base do ataque…).
 - **Counter-Strike 2:** os agentes trazem a lista de movimentos do jogo (cada um vem quando é pedido, em .glb) e as caixas vêm com a animação de abrir e as imagens dos símbolos.
 - **Testado** com o Counter-Strike 2, o Valorant e o Fortnite inteiros.
 

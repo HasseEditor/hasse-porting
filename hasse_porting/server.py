@@ -34,6 +34,7 @@ TOOLS = [
     _tool("export_motions", "Movements of a character", "Exports the movements of a Valorant agent as .psa files. For a Fortnite character or a Counter-Strike 2 agent it writes list.json, with the id of each movement; call it again with one of those ids to get its .psa (Fortnite) or .glb (Counter-Strike 2).",
           {"game": _GAME, "id": {"type": "string"}, "folder": {"type": "string", "description": "Full path of the destination folder."}}, ["game", "id", "folder"], read=False),
     _tool("export_model", "Export a model", "Exports one model with its textures to a folder on this computer: .glb, or .uemodel for characters with bones. "
+          "Of a Counter-Strike 2 map, one area at a time (each map is a shelf with its areas). "
           "Only for fan work, without commercial purpose.",
           {"game": _GAME, "id": {"type": "string", "description": "The model id, from `search_models`."},
            "folder": {"type": "string", "description": "Full path of the destination folder."},

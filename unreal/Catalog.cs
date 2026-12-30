@@ -9,7 +9,7 @@ using CUE4Parse.UE4.Objects.UObject;
 namespace HassePorting;
 
 /// <summary>One thing the person can bring: its name on the screen, its shelf and the picture the game itself shows for it.</summary>
-public sealed record Item(string Id, string Name, string Shelf, string Icon, string English = "");
+public sealed record Item(string Id, string Name, string Shelf, string Icon, string English = "", string Of = "");
 
 public static class Read
 {
@@ -123,6 +123,7 @@ public static class Catalog
                 var name = Read.Text(ui, "DisplayName");
                 if (name.Length > 0 && Compose.Charm(p, path) != null) bag.Add(new Item("charm|" + path, name, shelf, Read.Path(ui, "DisplayIcon"), Read.English(ui, "DisplayName")));
             });
+        foreach (var x in Maps.List(p)) bag.Add(x);
         return bag;
     }
 

@@ -19,7 +19,8 @@ namespace HassePorting;
 public static class Exporter
 {
     static readonly ExportOptions Options = new(exportMaterials: false, exportMorphTargets: false, exportHdrTexturesAsHdr: false, pngCompressionLevel: 1);
-    const int MaxTexture = 2048;
+    static int MaxTexture = 2048;
+    const int MostFaces = 340000;                             // a whole area has to stay light enough to move on the screen
 
     // ─────────────────────────────────────────────────────────── pictures ──
     static SKBitmap? Bitmap(UTexture texture, int max)
@@ -189,6 +190,48 @@ public static class Exporter
         return Answer([file], missing);
     }
 
+    /// <summary>One area of a map: every piece where the game puts it, joined by material. Large areas use the lighter versions the game itself keeps of its heaviest pieces.</summary>
+    public static JsonObject Place(Game g, List<Maps.Piece> pieces, string folder, List<string> missing)
+    {
+        Directory.CreateDirectory(folder);
+        var (glb, looks, joined) = (new Glb(), new Dictionary<string, int>(), new SortedDictionary<int, (List<float> Data, List<uint> Index)>());
+        MaxTexture = 1024;
+        try
+        {
+            var kinds = pieces.GroupBy(x => x.Mesh.GetPathName()).ToList();
+            var ready = new List<(IGrouping<string, Maps.Piece> Group, StaticMeshDto Dto)>();
+            foreach (var k in kinds)
+                try { var d = new StaticMeshDto(k.First().Mesh, Options); if (d.LODs.Count > 0) ready.Add((k, d)); else d.Dispose(); } catch (Exception e) when (e is not OutOfMemoryException) { missing.Add(k.Key); }
+            var level = new int[ready.Count];
+            long Cost(int i, int l) => ready[i].Dto.LODs[l].Sections.Sum(x => (long) x.NumFaces) * ready[i].Group.Count();
+            var total = Enumerable.Range(0, ready.Count).Sum(i => Cost(i, 0));
+            while (total > MostFaces)
+            {
+                var i = Enumerable.Range(0, ready.Count).Where(x => level[x] + 1 < ready[x].Dto.LODs.Count).OrderByDescending(x => Cost(x, level[x]) - Cost(x, level[x] + 1)).FirstOrDefault(-1);
+                if (i < 0 || Cost(i, level[i]) <= Cost(i, level[i] + 1)) break;
+                total -= Cost(i, level[i]) - Cost(i, ++level[i]);
+            }
+            for (var i = 0; i < ready.Count; i++)
+                foreach (var x in ready[i].Group) Add(g, glb, looks, new Part("", x.Paint), ready[i].Dto.Materials, ready[i].Dto.LODs[level[i]], x.Place, missing, joined, x.Colors?.ElementAtOrDefault(level[i]));
+            foreach (var (_, d) in ready) d.Dispose();
+        }
+        finally { MaxTexture = 2048; }
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var (look, (data, index)) in joined)
+        {
+            for (var i = 0; i < data.Count; i += 8) { var v = new Vector3(data[i], data[i + 1], data[i + 2]); min = Vector3.Min(min, v); max = Vector3.Max(max, v); }
+            glb.Mesh(CollectionsMarshal.AsSpan(data), [.. index], look);
+        }
+        if (glb.Empty) throw new PortingException("empty", "This area has no visible model.");
+        var file = Path.Combine(folder, "model.glb");
+        glb.Save(file);
+        var answer = Answer([file], missing);
+        answer["boxes"] = new JsonArray(new JsonArray(new JsonArray(min.X, min.Y, min.Z), new JsonArray(max.X, max.Y, max.Z)));
+        answer["pieces"] = pieces.Count;
+        answer["faces"] = joined.Values.Sum(x => x.Index.Count / 3);
+        return answer;
+    }
+
     internal static Dictionary<string, FTransform> Bones(USkeletalMesh mesh)
     {
         var info = mesh.ReferenceSkeleton.FinalRefBoneInfo;
@@ -203,28 +246,46 @@ public static class Exporter
         return result;
     }
 
-    static void Add<T>(Game g, Glb glb, Dictionary<string, int> looks, Part part, MeshMaterialDto[] own, MeshLodDto<T> lod, FTransform place, List<string> missing) where T : struct, IMeshVertex
+    static void Add<T>(Game g, Glb glb, Dictionary<string, int> looks, Part part, MeshMaterialDto[] own, MeshLodDto<T> lod, FTransform place, List<string> missing, SortedDictionary<int, (List<float> Data, List<uint> Index)>? joined = null, FColor[]? painted = null) where T : struct, IMeshVertex
     {
+        var size = place.Scale3D;                             // a stretched or mirrored piece takes its normals along
+        static float Over(float v) => MathF.Abs(v) < 1e-6f ? 1 : 1 / v;
         foreach (var section in lod.Sections)
         {
             if (section.NumFaces <= 0) continue;
             var m = Material(g, part, own, section.MaterialIndex);
             var name = m?.Name ?? own.ElementAtOrDefault(section.MaterialIndex).Name ?? "Material";
-            if (!looks.TryGetValue(name, out var look)) looks[name] = look = Paint(g, glb, m, name, missing);
-            if (look < 0) continue;
+            var corners = Enumerable.Range((int) section.FirstIndex, (int) section.NumFaces * 3).Select(i => lod.Indices[i]).ToArray();
+            // the ground and the walls of a map mix two materials, and the color of each corner says how much of each one
+            var colors = painted?.Length == lod.Vertices.Length ? painted : lod.VertexColors is { Length: > 0 } c && c[0].Colors.Length == lod.Vertices.Length ? c[0].Colors : null;
+            if (joined != null && colors != null && m != null && Second(m))
+            {
+                bool Other(int i) => colors[corners[i]].R + colors[corners[i + 1]].R + colors[corners[i + 2]].R < 383;
+                var both = Enumerable.Range(0, corners.Length / 3).ToLookup(i => Other(i * 3));
+                foreach (var other in new[] { false, true })
+                    Fill(m, name + (other ? " B" : ""), both[other].SelectMany(i => new[] { corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2] }).ToArray(), other);
+            }
+            else Fill(m, name, corners, false);
+        }
+
+        void Fill(UMaterialInterface? m, string name, uint[] corners, bool other)
+        {
+            if (corners.Length == 0) return;
+            if (!looks.TryGetValue(name, out var look)) looks[name] = look = Paint(g, glb, m, name, missing, joined != null, other);
+            if (look < 0) return;
             var map = new Dictionary<uint, int>();
             var data = new List<float>();
-            var index = new uint[section.NumFaces * 3];
+            var index = new uint[corners.Length];
             double side = 0;
             for (var i = 0; i < index.Length; i++)
             {
-                var v = lod.Indices[section.FirstIndex + i];
+                var v = corners[i];
                 if (!map.TryGetValue(v, out var at))
                 {
                     map[v] = at = map.Count;
                     var x = lod.Vertices[v];
                     var q = place.TransformPosition(x.Position);
-                    var n = place.TransformVectorNoScale(new FVector(x.Normal.X, x.Normal.Y, x.Normal.Z));
+                    var n = place.TransformVectorNoScale(new FVector(x.Normal.X * Over(size.X), x.Normal.Y * Over(size.Y), x.Normal.Z * Over(size.Z)));
                     var l = MathF.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
                     if (l < 1e-6f) { n = new FVector(0, 0, 1); l = 1; }
                     data.AddRange([q.X * .01f, q.Z * .01f, q.Y * .01f, n.X / l, n.Z / l, n.Y / l, x.Uv.U, x.Uv.V]);      // centimetres and Z up -> metres and Y up
@@ -237,7 +298,11 @@ public static class Exporter
                 side += Vector3.Dot(Vector3.Cross(P(index[i + 1], 0) - P(index[i], 0), P(index[i + 2], 0) - P(index[i], 0)), P(index[i], 3));
             }
             if (side < 0) for (var i = 0; i < index.Length; i += 3) (index[i + 1], index[i + 2]) = (index[i + 2], index[i + 1]);
-            glb.Mesh(CollectionsMarshal.AsSpan(data), index, look);
+            if (joined == null) { glb.Mesh(CollectionsMarshal.AsSpan(data), index, look); return; }
+            if (!joined.TryGetValue(look, out var all)) joined[look] = all = ([], []);
+            var first = (uint) (all.Data.Count / 8);
+            all.Data.AddRange(data);
+            all.Index.AddRange(index.Select(i => i + first));
         }
     }
 
@@ -253,11 +318,45 @@ public static class Exporter
         return false;
     }
 
-    static int Paint(Game g, Glb glb, UMaterialInterface? m, string name, List<string> missing)
+    static bool Second(UMaterialInterface m) => Layer(m, true).Color != null;
+
+    /// <summary>The first or the second of the two materials that a wall or a ground mixes, and the color the map gives it.</summary>
+    static (UTexture? Color, UTexture? Normal, UTexture? Mask, Vector3 Tint) Layer(UMaterialInterface m, bool other)
+    {
+        UTexture? Picture(string name)
+        {
+            for (var x = m as UMaterialInstanceConstant; x != null; x = Above(x))
+                foreach (var v in x.TextureParameterValues)
+                    if (v.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && v.ParameterValue is { IsNull: false } i && i.TryLoad<UTexture>(out var t)) return t;
+            return null;
+        }
+        Vector3? Tone(string name)
+        {
+            for (var x = m as UMaterialInstanceConstant; x != null; x = Above(x))
+                foreach (var v in x.VectorParameterValues)
+                    if (v.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && v.ParameterValue is { } c) return new Vector3(c.R, c.G, c.B);
+            return null;
+        }
+        var end = other ? "B" : "A";
+        var color = Picture("Diffuse " + end);
+        return (color, Picture("Texture " + end + " Normal"), Picture("MRA " + end), (color != null || other ? Tone("Layer " + end + " Tint") : Tone("DiffuseColor") ?? Tone("Color mult")) ?? Vector3.One);
+    }
+
+    static int Paint(Game g, Glb glb, UMaterialInterface? m, string name, List<string> missing, bool area = false, bool other = false)
     {
         if (System.Text.RegularExpressions.Regex.IsMatch(name, "worldgridmaterial|hidden_?geo|invisible|collision", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || Outline(g, m)) return -1;
         if (m == null) { missing.Add(name); return glb.Material(name, null, null, null, null, new Vector4(.6f, .6f, .62f, 1), Vector3.Zero, "OPAQUE"); }
         var look = Textures(m);
+        var tint = Vector3.One;
+        if (area)
+        {
+            var l = Layer(m, other);
+            tint = l.Tint;
+            if (l.Color != null) look = look with { Color = l.Color, Normal = l.Normal ?? (other ? null : look.Normal), Mask = l.Mask ?? (other ? null : look.Mask) };
+        }
+        var tones = new byte[3][];
+        for (var k = 0; k < 3; k++)
+            tones[k] = Enumerable.Range(0, 256).Select(v => (byte) Math.Clamp(MathF.Pow(MathF.Pow(v / 255f, 2.2f) * MathF.Max(0, k == 0 ? tint.X : k == 1 ? tint.Y : tint.Z), 1 / 2.2f) * 255 + .5f, 0, 255)).ToArray();
         byte[]? Png(UTexture? t, Func<byte, byte, byte, byte, (byte, byte, byte, byte)>? each)
         {
             if (t == null) return null;
@@ -277,7 +376,7 @@ public static class Exporter
         var (metal, rough) = Channels(look.Mask?.Name ?? "", look.Swizzle, g.Key == "fortnite");
         byte Pick(int c, byte r, byte gg, byte bb) => c == 0 ? r : c == 1 ? gg : bb;
         return glb.Material(name,
-            Png(look.Color, (r, gg, b, a) => (r, gg, b, cut ? a : (byte) 255)),
+            Png(look.Color, (r, gg, b, a) => tint == Vector3.One ? (r, gg, b, cut ? a : (byte) 255) : (tones[0][r], tones[1][gg], tones[2][b], cut ? a : (byte) 255)),
             Png(look.Normal, (r, gg, _, _) => (r, (byte) (255 - gg), Up(r, gg), 255)),
             Png(look.Mask, (r, gg, b, _) => (255, Pick(rough, r, gg, b), Pick(metal, r, gg, b), 255)),
             g.Key == "fortnite" ? Png(look.Light, (r, gg, b, _) => (r, gg, b, 255)) : null,
